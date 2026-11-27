@@ -1,7 +1,7 @@
 {
 	"name": "SingleFile - Modded",
 	"author": "Tau Ceti V",
-	"homepage_url": "https://www.getsinglefile.com",
+	"homepage_url": "https://github.com/CrosswaveOmega/SingleFile",
 	"icons": {
 		"16": "src/ui/resources/icon_16.png",
 		"32": "src/ui/resources/icon_32.png",
@@ -9,7 +9,7 @@
 		"64": "src/ui/resources/icon_64.png",
 		"128": "src/ui/resources/icon_128.png"
 	},
-	"version": "1.41.1.1",
+	"version": "1.41.2.0",
 	"description": "__MSG_extensionDescription__",
 	"content_scripts": [
 		{

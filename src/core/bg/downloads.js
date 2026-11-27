@@ -31,6 +31,9 @@ import { sendMessage } from "./tabs-util.js";
 import * as ui from "./../../ui/bg/index.js";
 import { download } from "./download-util.js";
 import * as yabson from "./../../lib/yabson/yabson.js";
+// Local modification: the archive module is bundled into the background script instead of
+// being loaded at runtime with import()
+import { createPagesArchive } from "single-file-core/single-file-archive.js";
 
 const partialContents = new Map();
 const tabData = new Map();
@@ -289,7 +292,6 @@ async function saveArchive(pages, message, tab) {
 	const mimeType = message.selfExtractingArchive ? SELF_EXTRACTING_ARCHIVE_MIME_TYPE : ARCHIVE_MIME_TYPE;
 	const archiveMessage = Object.assign({}, message, { url: null });
 	try {
-		const { createPagesArchive } = await import("/lib/single-file-archive.js");
 		const content = await createPagesArchive(pages.map(page => ({
 			url: page.url,
 			title: page.title,
