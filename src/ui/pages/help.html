@@ -25,7 +25,6 @@
 			<a href="#notes">Technical notes</a> -
 			<a href="#template-variables">Template variables</a> -
 			<a href="#template-functions">Template functions</a> -
-			<a href="#external-messages">Integration with other extensions</a> -
 			<a href="#known-issues">Known issues</a> -
 			<a href="#unknown-issues">Troubleshooting unknown issues</a> -
 			<a href="#contributors">Contributors</a> </span>
@@ -77,8 +76,6 @@
 					<li>You can customize the entries of the menus and their order in the "Menus" section of the
 						options page.</li>
 					<li>Right-click on the SingleFile button and select "Options" to open the options page.</li>
-					<li id="saveToGDriveHint">Enable the option "Destination &gt; upload to Google Drive" to upload
-						pages to Google Drive</li>
 					<li id="shortcutsSection">You can use the customizable shortcut Ctrl+Shift+Y to save the current tab
 						or the highlighted tabs. Note that if text is selected in the page, this shortcut saves only
 						the selected content instead of the entire page.
@@ -616,147 +613,6 @@
 							archive formats based on ZIP files.</p>
 						<p class="notice">It is recommended to <u>uncheck</u> this option</p>
 					</li>
-					<li data-options-label="saveToGitHubLabel"> <span class="option">Option: upload to GitHub</span>
-						<p>Check this option to save the page on GitHub. See the <a
-								href="https://github.com/gildas-lormeau/SingleFile/wiki/How-to-publish-saved-pages-with-SingleFile-on-GitHub"
-								target="_blank">documentation page</a> to learn how to configure SingleFile to save
-							pages on GitHub. Warning: once a page saved on GitHub, it is complicated to delete it, see
-							the <a
-								href="https://docs.github.com/github/authenticating-to-github/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository"
-								target="_blank">documentation page</a> on GitHub for more information.</p>
-						<p class="notice">It is recommended to <u>uncheck</u> this option</p>
-					</li>
-					<li data-options-label="githubTokenLabel"> <span class="option">Option: access token</span>
-						<p>Enter your personal access token on GitHub, see the <a
-								href="https://docs.github.com/github/authenticating-to-github/keeping-your-account-and-data-secure/creating-a-personal-access-token"
-								target="_blank">documentation page</a> on GitHub for more information.</p>
-					</li>
-					<li data-options-label="githubUserLabel"> <span class="option">Option: user name</span>
-						<p>Enter your user name on GitHub.</p>
-					</li>
-					<li data-options-label="githubRepositoryLabel"> <span class="option">Option: repository name</span>
-						<p>Enter the name of the repository on GitHub where the saved pages will be archived, see
-							the <a
-								href="https://docs.github.com/github/creating-cloning-and-archiving-repositories/creating-a-repository-on-github/creating-a-new-repository"
-								target="_blank">documentation page</a> on GitHub for more information on how to create a
-							repository.
-						</p>
-					</li>
-					<li data-options-label="githubBranchLabel"> <span class="option">Option: branch name</span>
-						<p>Enter the repository branch name where pages will be archived. The branch
-							<strong>must</strong> exist on GitHub, see the <a
-								href="https://docs.github.com/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site"
-								target="_blank">documentation page</a> on GitHub for more information on how to publish
-							the branch on github.io.
-						</p>
-					</li>
-					<li data-options-label="saveWithWebDAVLabel"> <span class="option">Option: upload to a WebDAV
-							server</span>
-						<p>Check this option to save the page on a WebDAV server.</p>
-						<p class="notice">It is recommended to <u>uncheck</u> this option</p>
-					</li>
-					<li data-options-label="webDAVURLLabel"> <span class="option">Option: URL</span>
-						<p>Enter the URL of the WebDAV server.</p>
-					</li>
-					<li data-options-label="webDAVUserLabel"> <span class="option">Option: user identifier</span>
-						<p>Enter your user identifier on the WebDAV server.</p>
-					</li>
-					<li data-options-label="webDAVPasswordLabel"> <span class="option">Option: password</span>
-						<p>Enter your password.</p>
-					</li>
-					<li data-options-label="saveWithMCPLabel"> <span class="option">Option: save with MCP server</span>
-						<p>Check this option to save the page via a Model Context Protocol (MCP) server.</p>
-						<p>MCP is an open protocol that standardizes how applications provide context to AI models.
-							When enabled, SingleFile will send saved pages to an MCP server that implements the
-							filesystem tools (write_file, get_file_info).</p>
-						<p class="notice">It is recommended to <u>uncheck</u> this option unless you have an MCP server
-							running</p>
-					</li>
-					<li data-options-label="mcpServerUrlLabel"> <span class="option">Option: server URL</span>
-						<p>Enter the URL of your MCP server (e.g. <code>http://localhost:3000/mcp</code>).</p>
-						<p>The server must implement the HTTP transport as specified in the MCP protocol and provide
-							the <code>write_file</code> and <code>get_file_info</code> tools.</p>
-						<p>Compressed archives are sent as base64 through the <code>encoding</code> argument of
-							<code>write_file</code>, which the server must accept, like the server bundled in the
-							<code>tools/mcp-server</code> folder of the SingleFile repository. Servers without it can only
-							receive uncompressed pages.</p>
-					</li>
-					<li data-options-label="mcpAuthTokenLabel"> <span class="option">Option: authentication token</span>
-						<p>Enter the Bearer authentication token for your MCP server (optional).</p>
-						<p>If your MCP server requires authentication, the token will be sent in the
-							<code>Authorization: Bearer &lt;token&gt;</code> header with each request.
-						</p>
-					</li>
-					<li data-options-label="saveToGDriveLabel" id="saveToGDriveOption"> <span class="option">Option:
-							upload to Google Drive</span>
-						<p>Check this option to save the page on Google Drive.</p>
-						<p>The permissions requested by SingleFile allow it to access only to the files and folders it
-							has created. When you uncheck this option, SingleFile revokes automatically its access to
-							your Google Drive account.</p>
-						<p class="notice">It is recommended to <u>uncheck</u> this option</p>
-					</li>
-					<li data-options-label="saveToS3Label" id="saveToS3Option"> <span class="option">Option: upload to
-							Amazon S3</span>
-						<p>Check this option to save the page on Amazon S3. You must configure the bucket policy to
-							include the permission <code>s3:PutObject</code>, and <code>s3:HeadObject</code> or
-							<code>s3:ListObjects</code>, or <code>s3:GetObject</code> if you do not want to overwrite or
-							skip existing files in the event of a filename conflict.
-						</p>
-						<p class="notice">It is recommended to <u>uncheck</u> this option</p>
-					</li>
-					<li data-options-label="S3DomainLabel"> <span class="option">Option: domain</span>
-						<p>Enter the domain of the Amazon S3 server (e.g. <code>s3.amazonaws.com</code>).</p>
-					</li>
-					<li data-options-label="S3RegionLabel"> <span class="option">Option: region</span>
-						<p>Enter the region of the Amazon S3 server (e.g. <code>us-east-1</code>).</p>
-					</li>
-					<li data-options-label="S3BucketLabel"> <span class="option">Option: bucket name</span>
-						<p>Enter the name of the bucket on Amazon S3 where the saved pages will be archived. Pages will
-							be uploaded to <code>&lt;bucket name&gt;.&lt;domain&gt;</code></p>.
-					</li>
-					<li data-options-label="S3AccessKeyLabel"> <span class="option">Option: access key</span>
-						<p>Enter your access key on Amazon S3 (e.g. <code>AKDO525K84LJTH4SFAKE</code>).</p>
-					</li>
-					<li data-options-label="S3SecretKeyLabel"> <span class="option">Option: secret key</span>
-						<p>Enter your secret key on Amazon S3.</p>
-					</li>
-					<li data-options-label="saveToDropboxLabel" id="saveToDropboxOption"> <span class="option">Option:
-							upload to Dropbox</span>
-						<p>Check this option to save the page on Dropbox.</p>
-						<p>The permissions requested by SingleFile allow it to access only to the files and folders it
-							has created.</p>
-						<p class="notice">It is recommended to <u>uncheck</u> this option</p>
-					</li>
-					<li data-options-label="saveWithCompanionLabel" id="saveWithCompanionOption"> <span
-							class="option">Option: save with
-							SingleFile Companion</span>
-						<p>Check this option to delegate the saving process to SingleFile Companion. It is a program
-							that runs outside the browser and can help to make the saving process more transparent. It
-							also allows the pages to be saved in another directory than the download directory. You can
-							find more info <a href="https://github.com/gildas-lormeau/single-file-companion"
-								target="_blank">here</a></p>
-						<p class="notice">It is recommended to <u>uncheck</u> this option</p>
-					</li>
-					<li data-options-label="saveToRestFormApiLabel"> <span class="option">Option: upload to a REST Form
-							API</span>
-						<p>Check this option to save the page on an API endpoint accepting form data.</p>
-						<p class="notice">It is recommended to <u>uncheck</u> this option</p>
-					</li>
-					<li data-options-label="saveToRestFormApiUrlLabel"> <span class="option">Option: URL</span>
-						<p>Enter the URL of the API endpoint.</p>
-					</li>
-					<li data-options-label="saveToRestFormApiTokenLabel"> <span class="option">Option: authorization
-							token</span>
-						<p>Provide the the value of the "Bearer" token to authenticate the request.</p>
-					</li>
-					<li data-options-label="saveToRestFormApiFileFieldNameLabel"> <span class="option">Option: archive
-							data field name</span>
-						<p>Enter the name of the field that will contain the data of the saved page.</p>
-					</li>
-					<li data-options-label="saveToRestFormApiUrlFieldNameLabel"> <span class="option">Option: archive
-							URL field name</span>
-						<p>Enter the name of the field that will contain the URL of the saved page.</p>
-					</li>
 				</ul>
 				<p>Network</p>
 				<ul>
@@ -941,49 +797,9 @@
 						<p>Enter the delay in seconds to wait before each page saving when the "auto-save
 							periodically" option is checked. </p>
 					</li>
-					<li data-options-label="autoSaveExternalSaveLabel"> <span class="option">Option: save the page with
-							SingleFile Companion</span>
-						<p>Check this option to delegate the capturing and saving process to SingleFile Companion. It is
-							a program that runs outside the browser and can help to make the saving process more
-							transparent. It also allows the pages to be saved in another directory than the download
-							directory. You can find more info <a
-								href="https://github.com/gildas-lormeau/single-file-companion" target="_blank">here</a>
-						</p>
-					</li>
 				</ul>
 				<p>Misc.</p>
 				<ul>
-					<li data-options-label="addProofLabel"> <span class="option">Option: add proof of existence</span>
-						<p>Check this option to create a worldwide proof of the existence of the page you want to save.
-						</p>
-						<ul>
-							<li> <strong>What is a proof of existence (data anchoring)?</strong><br> Data anchoring
-								consists in building a time-stamped proof of existence for a data by linking it to a
-								tamper resistant and time-stamped blockchain. Data anchoring implementation relies on
-								the resilience and immutability of the Bitcoin blockchain to provide the best possible
-								security level </li>
-							<li> <strong>How does this protect my data?</strong><br> The anchoring mechanism only
-								handles data impressions. Your data remains where you calculate the fingerprints, i.e.
-								in the browser. Their confidentiality is totally preserved. </li>
-							<li> <strong>How do I get the proof?</strong><br> The proof is a file called the proof
-								receipt. SingleFile does not save it with the page. You have to download it yourself,
-								for free, at <a href="https://gildas-lormeau.github.io/singlefile-woleet/index.html"
-									target="_blank">gildas-lormeau.github.io/singlefile-woleet/index.html</a>. The
-								receipt is available a few hours after the page is saved. Wait until the day after to
-								be sure. </li>
-							<li> <strong>Why should I download the proof receipt?</strong><br> Until you download it,
-								the receipt is only stored on the servers of Woleet. If the service stops, a receipt
-								that was not downloaded is lost and the page can no longer be proved. Once downloaded,
-								the receipt can be verified without Woleet. Keep it in the same folder as the saved
-								page. Do not modify the saved page: the receipt is only valid for the exact file that
-								was saved. </li>
-						</ul>
-						<p> More information <a href="https://doc.woleet.io" target="_blank">doc.woleet.io</a> </p>
-					</li>
-					<li data-options-label="woleetKeyLabel" hidden> <span class="option">Option: access token</span>
-						<p>Enter your personal access token on Woleet, see the <a href="http://app.woleet.io/"
-								target="_blank">registration page</a> on Woleet for more information.</p>
-					</li>
 					<li data-options-label="backgroundSaveLabel" id="backgroundSaveOption"> <span class="option">Option:
 							save pages in
 							background</span>
@@ -999,22 +815,6 @@
 							browser. Checking this option may increase the CPU consumption and the time needed to save a
 							page. </p>
 						<p class="notice">It is recommended to <u>uncheck</u> this option</p>
-					</li>
-				</ul>
-				<p>External capture API</p>
-				<ul>
-					<li data-options-label="externalCaptureAllowedIdsLabel"> <span class="option">Option: allowed
-							extensions, one per line</span>
-						<p>Extensions allowed to capture pages through the external capture API (see "Integration with
-							other extensions"), one per line, identified by their ID. An extension is added here when
-							you approve its first request. Remove its line to revoke the permission. Note that an
-							allowed extension can capture any tab, not only the active one.</p>
-					</li>
-					<li data-options-label="externalCaptureDeniedIdsLabel"> <span class="option">Option: blocked
-							extensions, one per line</span>
-						<p>Extensions whose capture requests are rejected without prompting, one per line, identified by
-							their ID. An extension is added here when you block its first request. Remove its line to be
-							asked again at its next request.</p>
 					</li>
 				</ul>
 				<p id="auto-settings-rules">Auto-settings rules</p>
@@ -1559,70 +1359,6 @@
 						"%option-value&lt;displayInfobar&gt;" for the value of the "displayInfobar" option)
 					</li>
 				</ul>
-			</li>
-			<li>
-				<a id="external-messages">Integration with other extensions</a>
-				<p>SingleFile can receive messages from other extensions. The messages must be sent to the extension ID
-					of SingleFile. This allows other extensions to integrate with SingleFile and request HTML captures
-					without triggering browser downloads.
-				</p>
-				<p>To run one of the built-in save actions, send a string containing one of the following values:</p>
-				<ul>
-					<li>
-						<code>"save-page"</code>: save the current page
-					</li>
-					<li>
-						<code>"edit-and-save-page"</code>: edit the current page in the annotation editor and save it
-					</li>
-					<li>
-						<code>"save-selected-links"</code>: save all the links in the selected content
-					</li>
-					<li>
-						<code>"save-selected-content"</code>: save the selected content
-					</li>
-					<li>
-						<code>"save-selected-tabs"</code>: save the selected tabs
-					</li>
-					<li>
-						<code>"save-unpinned-tabs"</code>: save the unpinned tabs
-					</li>
-					<li>
-						<code>"save-all-tabs"</code>: save all the tabs
-					</li>
-					<li>
-						<code>"save-selected-tabs-in-archive"</code>: save the selected tabs in one archive
-					</li>
-					<li>
-						<code>"save-unpinned-tabs-in-archive"</code>: save the unpinned tabs in one archive
-					</li>
-					<li>
-						<code>"save-all-tabs-in-archive"</code>: save all the tabs in one archive
-					</li>
-					<li>
-						<code>"add-tab-to-archive"</code>: add the current tab to the archive in progress
-					</li>
-					<li>
-						<code>"add-selected-tabs-to-archive"</code>: add the selected tabs to the archive in progress
-					</li>
-				</ul>
-				<p>To capture the current page and receive the saved HTML, send an object message with
-					<code>{ method: "capture-page" }</code>. The promise resolves with the captured page data, including
-					<code>content</code>, without starting a browser download. Include <code>tabId</code> to capture a
-					specific tab. Include <code>config</code> to pass SingleFile options for that capture request, for
-					example <code>{ method: "capture-page", config: { removeFrames: true } }</code>. Only the options
-					defining the content of the captured page are taken into account, the other options are ignored:
-					the destination, the filename confirmation, the delays and the credentials always come from the
-					user settings.
-				</p>
-				<p>The first capture request from a caller extension opens the options page so the user can approve or
-					block future capture requests from that extension. Approved entries are stored with the extension ID
-					and display name; blocked extensions are rejected without prompting again. Both lists can be edited
-					in the "External capture API" section of the options page. Note that approving an extension lets it
-					capture any tab, not only the active one, until it is removed from the allowed list.
-				</p>
-				<p>Requests from an extension that is neither allowed nor blocked stay pending until the user answers;
-					closing the approval tab or leaving it unanswered rejects the request.
-				</p>
 			</li>
 			<li><a id="notes">Technical notes</a>
 				<ul>

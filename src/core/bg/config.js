@@ -38,8 +38,6 @@ const DEFAULT_PROFILE_NAME = "__Default_Settings__";
 const DISABLED_PROFILE_NAME = "__Disabled_Settings__";
 const REGEXP_RULE_PREFIX = "regexp:";
 const PROFILE_NAME_PREFIX = "profile_";
-const EXTERNAL_CAPTURE_ALLOWED_EXTENSION_IDS_KEY = "externalCaptureAllowedExtensionIds";
-const EXTERNAL_CAPTURE_DENIED_EXTENSION_IDS_KEY = "externalCaptureDeniedExtensionIds";
 const MENU_LAYOUT_KEY = "menuLayout";
 const AUTO_SAVE_TABS_KEY = "autoSaveTabs";
 
@@ -52,11 +50,8 @@ const AUTO_SAVE_SUPPORTED = IS_NOT_SAFARI;
 const AUTO_OPEN_EDITOR_SUPPORTED = IS_NOT_SAFARI;
 const INFOBAR_SUPPORTED = IS_NOT_SAFARI;
 const BOOKMARKS_API_SUPPORTED = IS_NOT_SAFARI;
-const IDENTITY_API_SUPPORTED = IS_NOT_SAFARI;
 const CLIPBOARD_API_SUPPORTED = IS_NOT_SAFARI;
-const NATIVE_API_API_SUPPORTED = IS_NOT_SAFARI;
 const WEB_BLOCKING_API_SUPPORTED = IS_NOT_SAFARI;
-const EXTERNAL_CAPTURE_SUPPORTED = IS_NOT_SAFARI;
 const SHARE_API_SUPPORTED = navigator.canShare && navigator.canShare({ files: [new File([new Blob([""], { type: "text/html" })], "test.html")] });
 const BROWSER_MENUS_API_SUPPORTED = Boolean(browser.menus && browser.menus.onClicked && browser.menus.create && browser.menus.update && browser.menus.removeAll);
 const LEGACY_FILENAME_REPLACED_CHARACTERS = ["~", "+", "\\\\", "?", "%", "*", ":", "|", "\"", "<", ">", "\u0000-\u001f", "\u007f"];
@@ -133,26 +128,7 @@ const DEFAULT_CONFIG = {
 	maxSizeDuplicateImages: 512 * 1024,
 	saveRawPage: false,
 	saveToClipboard: false,
-	addProof: false,
-	saveToGDrive: false,
-	saveToDropbox: false,
-	saveWithWebDAV: false,
-	webDAVURL: "",
-	webDAVUser: "",
-	webDAVPassword: "",
-	saveWithMCP: false,
-	mcpServerUrl: "",
-	mcpAuthToken: "",
-	saveToGitHub: false,
-	saveToRestFormApi: false,
-	saveToS3: false,
-	githubToken: "",
-	githubUser: "",
-	githubRepository: "SingleFile-Archives",
-	githubBranch: "main",
-	saveWithCompanion: false,
 	sharePage: false,
-	forceWebAuthFlow: false,
 	resolveFragmentIdentifierURLs: false,
 	userScriptEnabled: false,
 	openEditor: false,
@@ -180,7 +156,6 @@ const DEFAULT_CONFIG = {
 	insertEmbeddedImage: false,
 	insertEmbeddedScreenshotImage: false,
 	insertTextBody: false,
-	autoSaveExternalSave: false,
 	insertMetaNoIndex: false,
 	insertMetaCSP: true,
 	insertCanonicalLink: true,
@@ -204,7 +179,6 @@ const DEFAULT_CONFIG = {
 	customStylesheet: "",
 	embeddedScript: "",
 	networkTimeout: 0,
-	woleetKey: "",
 	blockImages: false,
 	linkBlockedImages: false,
 	blockStylesheets: false,
@@ -216,15 +190,6 @@ const DEFAULT_CONFIG = {
 	delayAfterProcessing: 0,
 	_migratedTemplateFormat: true,
 	_migratedDeferredContentOptions: true,
-	saveToRestFormApiUrl: "",
-	saveToRestFormApiFileFieldName: "",
-	saveToRestFormApiUrlFieldName: "",
-	saveToRestFormApiToken: "",
-	S3Domain: "s3.amazonaws.com",
-	S3Region: "",
-	S3Bucket: "",
-	S3AccessKey: "",
-	S3SecretKey: "",
 	resolveLinks: true,
 	groupDuplicateStylesheets: false,
 	infobarPositionAbsolute: false,
@@ -286,11 +251,8 @@ export {
 	AUTO_OPEN_EDITOR_SUPPORTED,
 	INFOBAR_SUPPORTED,
 	BOOKMARKS_API_SUPPORTED,
-	IDENTITY_API_SUPPORTED,
 	CLIPBOARD_API_SUPPORTED,
-	NATIVE_API_API_SUPPORTED,
 	WEB_BLOCKING_API_SUPPORTED,
-	EXTERNAL_CAPTURE_SUPPORTED,
 	SHARE_API_SUPPORTED,
 	BROWSER_MENUS_API_SUPPORTED,
 	getConfig as get,
@@ -299,20 +261,12 @@ export {
 	getProfileOptions,
 	getMenuLayout,
 	MENU_LAYOUT_KEY,
-	getExternalCapturePermissions,
-	setExternalCapturePermissions,
 	getAutoSaveTabs,
 	setAutoSaveTabs,
 	getProfiles,
 	onMessage,
 	updateRule,
-	addRule,
-	getAuthInfo,
-	getDropboxAuthInfo,
-	setAuthInfo,
-	setDropboxAuthInfo,
-	removeAuthInfo,
-	removeDropboxAuthInfo
+	addRule
 };
 
 async function upgrade() {
@@ -343,12 +297,6 @@ async function upgrade() {
 	}
 	if (!config.processInForeground) {
 		await configStorage.set({ processInForeground: false });
-	}
-	if (!Array.isArray(config[EXTERNAL_CAPTURE_ALLOWED_EXTENSION_IDS_KEY])) {
-		await configStorage.set({ [EXTERNAL_CAPTURE_ALLOWED_EXTENSION_IDS_KEY]: [] });
-	}
-	if (!Array.isArray(config[EXTERNAL_CAPTURE_DENIED_EXTENSION_IDS_KEY])) {
-		await configStorage.set({ [EXTERNAL_CAPTURE_DENIED_EXTENSION_IDS_KEY]: [] });
 	}
 	const profileNames = await readProfileNames();
 	profileNames.map(async profileName => {
@@ -462,34 +410,6 @@ async function updateMenuLayoutProfile(profileName, newProfileName) {
 	}
 }
 
-async function getExternalCapturePermissions() {
-	await pendingUpgradePromise;
-	const {
-		externalCaptureAllowedExtensionIds = [],
-		externalCaptureDeniedExtensionIds = []
-	} = await configStorage.get([EXTERNAL_CAPTURE_ALLOWED_EXTENSION_IDS_KEY, EXTERNAL_CAPTURE_DENIED_EXTENSION_IDS_KEY]);
-	const allowedExtensions = sanitizeExtensionEntries(externalCaptureAllowedExtensionIds);
-	const deniedExtensions = sanitizeExtensionEntries(externalCaptureDeniedExtensionIds);
-	return {
-		allowedExtensions,
-		allowedExtensionIds: allowedExtensions.map(entry => entry.id),
-		deniedExtensions,
-		deniedExtensionIds: deniedExtensions.map(entry => entry.id)
-	};
-}
-
-async function setExternalCapturePermissions({ allowedExtensions, deniedExtensions } = {}) {
-	await pendingUpgradePromise;
-	const permissions = {};
-	if (allowedExtensions !== undefined) {
-		permissions[EXTERNAL_CAPTURE_ALLOWED_EXTENSION_IDS_KEY] = sanitizeExtensionEntries(allowedExtensions);
-	}
-	if (deniedExtensions !== undefined) {
-		permissions[EXTERNAL_CAPTURE_DENIED_EXTENSION_IDS_KEY] = sanitizeExtensionEntries(deniedExtensions);
-	}
-	await configStorage.set(permissions);
-}
-
 async function getAutoSaveTabs() {
 	await pendingUpgradePromise;
 	const { autoSaveTabs = {} } = await configStorage.get([AUTO_SAVE_TABS_KEY]);
@@ -506,24 +426,6 @@ function sanitizeAutoSaveTabs({ groups, containers } = {}) {
 	return { groups: sanitizeNames(groups), containers: sanitizeNames(containers) };
 }
 
-function sanitizeExtensionEntries(extensionEntries) {
-	const knownIds = new Set();
-	return (extensionEntries || []).map(extensionEntry => {
-		if (typeof extensionEntry == "string") {
-			return { id: extensionEntry.trim(), name: "" };
-		}
-		return {
-			id: String(extensionEntry.id || "").trim(),
-			name: String(extensionEntry.name || "").trim().replace(/\s+/g, " ").slice(0, 80)
-		};
-	}).filter(extensionEntry => {
-		if (!extensionEntry.id || knownIds.has(extensionEntry.id)) {
-			return false;
-		}
-		knownIds.add(extensionEntry.id);
-		return true;
-	});
-}
 
 function sortRules(ruleLeft, ruleRight) {
 	return ruleRight.url.length - ruleLeft.url.length;
@@ -600,11 +502,8 @@ async function onMessage(message) {
 			AUTO_OPEN_EDITOR_SUPPORTED,
 			INFOBAR_SUPPORTED,
 			BOOKMARKS_API_SUPPORTED,
-			IDENTITY_API_SUPPORTED,
 			CLIPBOARD_API_SUPPORTED,
-			NATIVE_API_API_SUPPORTED,
 			WEB_BLOCKING_API_SUPPORTED,
-			EXTERNAL_CAPTURE_SUPPORTED,
 			SHARE_API_SUPPORTED,
 			BROWSER_MENUS_API_SUPPORTED,
 			DEFAULT_FILENAME_REPLACED_CHARACTERS,
@@ -630,7 +529,7 @@ async function onMessage(message) {
 		const syncConfig = await syncStorage.get();
 		if (!syncConfig || !syncConfig.rules) {
 			const profileKeyNames = await getProfileKeyNames();
-			const localConfig = await browser.storage.local.get(["rules", "maxParallelWorkers", "processInForeground", EXTERNAL_CAPTURE_ALLOWED_EXTENSION_IDS_KEY, EXTERNAL_CAPTURE_DENIED_EXTENSION_IDS_KEY, MENU_LAYOUT_KEY, AUTO_SAVE_TABS_KEY, ...profileKeyNames]);
+			const localConfig = await browser.storage.local.get(["rules", "maxParallelWorkers", "processInForeground", MENU_LAYOUT_KEY, AUTO_SAVE_TABS_KEY, ...profileKeyNames]);
 			await syncStorage.set(localConfig);
 		}
 		await browser.storage.local.set({ sync: true });
@@ -647,8 +546,6 @@ async function onMessage(message) {
 				rules: syncConfig.rules,
 				maxParallelWorkers: syncConfig.maxParallelWorkers,
 				processInForeground: syncConfig.processInForeground,
-				externalCaptureAllowedExtensionIds: syncConfig.externalCaptureAllowedExtensionIds || [],
-				externalCaptureDeniedExtensionIds: syncConfig.externalCaptureDeniedExtensionIds || [],
 				[AUTO_SAVE_TABS_KEY]: sanitizeAutoSaveTabs(syncConfig[AUTO_SAVE_TABS_KEY])
 			});
 			if (syncConfig[MENU_LAYOUT_KEY]) {
@@ -861,49 +758,13 @@ async function updateRule(url, newURL, profile, autoSaveProfile) {
 	await configStorage.set({ rules });
 }
 
-async function getAuthInfo() {
-	await pendingUpgradePromise;
-	return (await configStorage.get()).authInfo;
-}
-
-async function getDropboxAuthInfo() {
-	await pendingUpgradePromise;
-	return (await configStorage.get()).dropboxAuthInfo;
-}
-
-async function setAuthInfo(authInfo) {
-	await configStorage.set({ authInfo });
-}
-
-async function setDropboxAuthInfo(authInfo) {
-	await configStorage.set({ dropboxAuthInfo: authInfo });
-}
-
-async function removeAuthInfo() {
-	const authInfo = await getAuthInfo();
-	if (authInfo && authInfo.revokableAccessToken) {
-		await setAuthInfo({ revokableAccessToken: authInfo.revokableAccessToken });
-	} else {
-		await configStorage.remove(["authInfo"]);
-	}
-}
-
-async function removeDropboxAuthInfo() {
-	const authInfo = await getDropboxAuthInfo();
-	if (authInfo && authInfo.revokableAccessToken) {
-		await setDropboxAuthInfo({ revokableAccessToken: authInfo.revokableAccessToken });
-	} else {
-		await configStorage.remove(["dropboxAuthInfo"]);
-	}
-}
-
 async function resetProfiles() {
 	await pendingUpgradePromise;
 	const allTabsData = await tabsData.get();
 	delete allTabsData.profileName;
 	await tabsData.set(allTabsData);
 	let profileKeyNames = await getProfileKeyNames();
-	await configStorage.remove([...profileKeyNames, "rules", "maxParallelWorkers", "processInForeground", EXTERNAL_CAPTURE_ALLOWED_EXTENSION_IDS_KEY, EXTERNAL_CAPTURE_DENIED_EXTENSION_IDS_KEY, MENU_LAYOUT_KEY, AUTO_SAVE_TABS_KEY]);
+	await configStorage.remove([...profileKeyNames, "rules", "maxParallelWorkers", "processInForeground", MENU_LAYOUT_KEY, AUTO_SAVE_TABS_KEY]);
 	await upgrade();
 }
 

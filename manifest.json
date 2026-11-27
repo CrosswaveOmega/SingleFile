@@ -1,6 +1,6 @@
 {
-	"name": "SingleFile",
-	"author": "Gildas Lormeau",
+	"name": "SingleFile - Modded",
+	"author": "Tau Ceti V",
 	"homepage_url": "https://www.getsinglefile.com",
 	"icons": {
 		"16": "src/ui/resources/icon_16.png",
@@ -9,7 +9,7 @@
 		"64": "src/ui/resources/icon_64.png",
 		"128": "src/ui/resources/icon_128.png"
 	},
-	"version": "1.41.1",
+	"version": "1.41.1.1",
 	"description": "__MSG_extensionDescription__",
 	"content_scripts": [
 		{
@@ -144,7 +144,6 @@
 		"src/lib/readability/Readability-readerable.js"
 	],
 	"permissions": [
-		"identity",
 		"menus",
 		"downloads",
 		"storage",
@@ -154,7 +153,6 @@
 	],
 	"optional_permissions": [
 		"clipboardWrite",
-		"nativeMessaging",
 		"bookmarks",
 		"webRequest",
 		"webRequestBlocking",
@@ -162,7 +160,10 @@
 	],
 	"browser_specific_settings": {
 		"gecko": {
-			"id": "{531906d3-e22f-4a6c-a102-8057b88a1a63}"
+			"id": "singlefile-modded@taucetiv",
+			"data_collection_permissions": {
+				"required": ["none"]
+			}
 		},
 		"gecko_android": {}
 	},

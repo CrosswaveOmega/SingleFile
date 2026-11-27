@@ -41,9 +41,9 @@ globalThis.onload = async () => {
 				const { docContent } = await singlefile.helper.extract(blob, { prompt });
 				await singlefile.helper.display(document, docContent);
 			} else {
-				const text = await response.text();
-				document.write(text);
-				document.close();
+				// Local modification: open the saved page directly instead of writing it with
+				// document.write(), which is unsafe and doesn't handle every page correctly
+				location.replace(blobURI);
 			}
 		}
 	} catch (error) {

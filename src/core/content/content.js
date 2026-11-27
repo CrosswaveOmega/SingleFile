@@ -21,13 +21,14 @@
  *   Source.
  */
 
-/* global browser, document, location, navigator, setTimeout, addEventListener, URL, setInterval, clearInterval */
+/* global browser, document, location, navigator, setTimeout, addEventListener, URL, setInterval, clearInterval, Blob */
 
 import * as download from "./../common/download.js";
 import { fetch, frameFetch } from "./../../lib/single-file/fetch/content/content-fetch.js";
 import * as ui from "./../../ui/content/content-ui.js";
 import { onError, getOpenFileBar, openFile, setLabels } from "./../../ui/common/common-content-ui.js";
 import * as yabson from "./../../lib/yabson/yabson.js";
+import { extractMetadata, insertMetadata, countMetadataFields } from "./content-metadata.js";
 
 const singlefile = globalThis.singlefile;
 const bootstrap = globalThis.singlefileBootstrap;
@@ -42,6 +43,16 @@ const COPY_DETAILS_BUTTON_MESSAGE = browser.i18n.getMessage("topPanelCopyDetails
 const SINGLE_FILE_PREFIX = "single-file-";
 const WAIT_FOR_USERSCRIPT_PROPERTY_NAME = "_singleFile_waitForUserScript";
 const ON_INIT_CAPTURE_EVENT_NAME = SINGLE_FILE_PREFIX + "on-init-capture";
+// Local modification: names of the processing stages, shown in the verbose log
+const STAGE_LABELS = [
+	"Stage 1/5: preparing the page (styles, fonts, shadow DOM, canvases, form values, URLs)",
+	"Stage 2/5: fetching and inlining stylesheets, images, fonts, scripts",
+	"Stage 3/5: grouping duplicate images and fonts, processing frames",
+	"Stage 4/5: removing unused font glyphs",
+	"Stage 5/5: writing styles back, cleaning up, compressing HTML"
+];
+const LOGS_KEEP_DELAY_SUCCESS = 6000;
+const LOGS_KEEP_DELAY_ERROR = 15000;
 
 let processor, processing, downloadParser, openFileInfobar, scrollY, transform, overflow, lastStep;
 
@@ -57,7 +68,6 @@ if (!bootstrap || !bootstrap.initializedSingleFile) {
 	singlefile.init({ fetch, frameFetch });
 	browser.runtime.onMessage.addListener(message => {
 		if (message.method == "content.save" ||
-			message.method == "content.capture" ||
 			message.method == "content.cancelSave" ||
 			message.method == "content.download" ||
 			message.method == "content.getSelectedLinks" ||
@@ -82,9 +92,6 @@ async function onMessage(message) {
 	if (!location.href.startsWith(MOZ_EXTENSION_PROTOCOL)) {
 		if (message.method == "content.save") {
 			return { taskEnded: await savePage(message) };
-		}
-		if (message.method == "content.capture") {
-			return capturePage(message);
 		}
 		if (message.method == "content.cancelSave") {
 			if (processor) {
@@ -179,10 +186,16 @@ async function savePage(message) {
 				bootstrap.pageInfo.processing = true;
 			}
 			processing = true;
+			let logsDelay = 0;
 			try {
 				const pageData = await processPage(options);
 				if (pageData) {
+					const startTime = Date.now();
+					ui.logVerbose("Handing " + formatSize(getContentSize(pageData.content)) + " to Firefox downloads as \"" + pageData.filename + "\"…", options, "step");
 					await download.downloadPage(pageData, options);
+					ui.logVerbose("Download started (" + ((Date.now() - startTime) / 1000).toFixed(2) + "s). Firefox saves it in your download folder" + (pageData.filename.includes("/") ? ", under \"" + pageData.filename.substring(0, pageData.filename.lastIndexOf("/")) + "/\"" : "") + ".", options, "info");
+					ui.logVerbose("✓ Done: " + pageData.filename, options, "ok");
+					logsDelay = LOGS_KEEP_DELAY_SUCCESS;
 					taskEnded = false;
 				}
 			} catch (error) {
@@ -190,11 +203,14 @@ async function savePage(message) {
 					console.error(error); // eslint-disable-line no-console
 					const errorMessage = error && (error.message || error.toString());
 					const errorDetails = getErrorDetails(error);
+					ui.logVerbose("✗ Error: " + errorMessage, options, "error");
+					logsDelay = LOGS_KEEP_DELAY_ERROR;
 					browser.runtime.sendMessage({ method: "ui.processError", error: errorMessage, details: errorDetails });
 					onError(errorMessage, undefined, errorDetails);
 				}
 			} finally {
-				ui.onEndPage();
+				ui.onEndPage(true);
+				ui.endLogs(processor && processor.cancelled ? 0 : logsDelay);
 			}
 		} else {
 			browser.runtime.sendMessage({ method: "ui.processCancelled" });
@@ -259,51 +275,26 @@ function cancelSaveKeyListener(event) {
 	}
 }
 
-async function capturePage(message) {
-	const pingInterval = setInterval(() => {
-		browser.runtime.sendMessage({ method: "ping" }).then(() => { });
-	}, 15000);
-	const options = message.options;
-	let selectionFound;
-	if (options.selected || options.optionallySelected) {
-		selectionFound = await ui.markSelection(options.optionallySelected);
-	}
-	if (processing || bootstrap && bootstrap.pageInfo.processing) {
-		clearInterval(pingInterval);
-		throw new Error("SingleFile is already processing this page");
-	}
-	options.visitDate = bootstrap ? bootstrap.pageInfo.visitDate : new Date();
-	if (options.optionallySelected && selectionFound) {
-		options.selected = true;
-	}
-	if (options.selected && !selectionFound) {
-		clearInterval(pingInterval);
-		throw new Error("No selected content found");
-	}
-	if (bootstrap) {
-		bootstrap.pageInfo.processing = true;
-	}
-	processing = true;
-	try {
-		return await processPage(options);
-	} finally {
-		processing = false;
-		if (bootstrap) {
-			bootstrap.pageInfo.processing = false;
-		}
-		clearInterval(pingInterval);
-	}
-}
-
 async function processPage(options) {
 	const frames = singlefile.processors.frameTree;
 	let framesSessionId;
 	singlefile.helper.initDoc(document);
 	ui.onStartPage(options, cancelSave);
 	lastStep = undefined;
+	const processStartTime = Date.now();
+	ui.logVerbose("Saving current page: " + (document.title || "(untitled)"), options, "step");
+	ui.logVerbose("URL: " + location.href, options);
+	ui.logVerbose("Options: " + describeOptions(options), options);
+	let metadata;
+	try {
+		metadata = extractMetadata(document, options.url || location.href, options.saveDate || options.visitDate);
+		ui.logVerbose("Metadata: " + countMetadataFields(metadata) + " fields found" + describeMetadata(metadata), options);
+	} catch (error) {
+		ui.logVerbose("Metadata extraction failed: " + (error && error.message), options, "warn");
+	}
 	processor = new singlefile.SingleFile(options);
 	const preInitializationPromises = [];
-	let index = 0, maxIndex = 0, initializing;
+	let index = 0, maxIndex = 0, initializing, resourcesStartTime;
 	options.onprogress = async event => {
 		const { options } = event.detail;
 		if (!processor.cancelled) {
@@ -326,6 +317,8 @@ async function processPage(options) {
 			}
 			if (event.type == event.RESOURCES_INITIALIZED) {
 				maxIndex = event.detail.max;
+				resourcesStartTime = Date.now();
+				ui.logVerbose("Found " + maxIndex + " external resource" + (maxIndex == 1 ? "" : "s") + " to fetch and embed", options, "step");
 				if (options.loadDeferredContent) {
 					singlefile.processors.lazy.resetZoomLevel(options);
 				}
@@ -333,17 +326,35 @@ async function processPage(options) {
 			if (event.type == event.RESOURCES_INITIALIZED || event.type == event.RESOURCE_LOADED) {
 				if (event.type == event.RESOURCE_LOADED) {
 					index++;
+					ui.logVerbose("[" + index + "/" + maxIndex + "] " + shortenURL(event.detail.url), options, "resource");
+					if (index == maxIndex && resourcesStartTime) {
+						ui.logVerbose("All resources fetched in " + ((Date.now() - resourcesStartTime) / 1000).toFixed(2) + "s", options, "info");
+					}
 				}
 				if (!options.silent) {
 					await sendMessage({ method: "ui.processProgress", index, maxIndex });
 				}
 				ui.onLoadResource(index, maxIndex, options);
-			} else if (!event.detail.frame) {
+			} else if (event.detail.frame) {
+				if (event.type == event.PAGE_LOADED) {
+					ui.logVerbose("Processing frame: " + shortenURL(event.detail.pageURL), options, "info");
+				}
+			} else {
 				if (event.type == event.PAGE_LOADING) {
 					ui.onPageLoading();
+					ui.logVerbose("Cloning the page document…", options);
 				} else if (event.type == event.PAGE_LOADED) {
 					ui.onLoadPage();
-				} else if (event.type == event.STAGE_STARTED) {
+					ui.logVerbose("Page document cloned", options);
+				} else if (event.type == event.PAGE_ENDED) {
+					ui.logVerbose("Serializing the page to a single HTML file…", options);
+				}
+				if (event.type == event.STAGE_STARTED) {
+					ui.logVerbose(STAGE_LABELS[event.detail.step] || ("Stage " + (event.detail.step + 1)), options, "step");
+				} else if (event.type == event.STAGE_ENDED) {
+					ui.logVerbose("  stage " + (event.detail.step + 1) + " done", options);
+				}
+				if (event.type == event.STAGE_STARTED) {
 					if (event.detail.step < 3) {
 						lastStep = event.detail.step;
 						ui.onStartStage(event.detail.step, options);
@@ -377,9 +388,11 @@ async function processPage(options) {
 		if (options.loadDeferredContent) {
 			lazyLoadPromise = singlefile.processors.lazy.process(options);
 			ui.onLoadingDeferResources(options);
+			ui.logVerbose("Scrolling through the page to load lazy (deferred) images and content…", options, "step");
 			lazyLoadPromise.then(() => {
 				if (!processor.cancelled) {
 					ui.onLoadDeferResources(options);
+					ui.logVerbose("Deferred content loaded", options);
 				}
 			});
 			if (options.loadDeferredContentBeforeFrames) {
@@ -394,9 +407,11 @@ async function processPage(options) {
 				frameTreePromise = frames.getAsync(options);
 			}
 			ui.onLoadingFrames(options);
-			frameTreePromise.then(() => {
+			ui.logVerbose("Collecting frame (iframe) contents…", options, "step");
+			frameTreePromise.then(frameTree => {
 				if (!processor.cancelled) {
 					ui.onLoadFrames(options);
+					ui.logVerbose("Frames collected: " + (frameTree && frameTree.length ? frameTree.length : 0), options);
 				}
 			});
 			if (options.loadDeferredContentBeforeFrames) {
@@ -450,6 +465,18 @@ async function processPage(options) {
 	if (!processor.cancelled) {
 		await processor.run();
 	}
+	if (!processor.cancelled && metadata) {
+		try {
+			const processedDocument = processor.runner && processor.runner.getDocument();
+			if (insertMetadata(processedDocument, metadata)) {
+				ui.logVerbose("Metadata block inserted at the top of the file (visible table + JSON in <head>)", options, "info");
+			} else {
+				ui.logVerbose("Metadata could not be inserted: processed document not available", options, "warn");
+			}
+		} catch (error) {
+			ui.logVerbose("Metadata insertion failed: " + (error && error.message), options, "warn");
+		}
+	}
 	if (framesSessionId) {
 		frames.cleanup(framesSessionId);
 	}
@@ -462,7 +489,9 @@ async function processPage(options) {
 		if (options.selected || options.optionallySelected) {
 			ui.unmarkSelection();
 		}
-		ui.onEndPage();
+		ui.logVerbose("Page processed in " + ((Date.now() - processStartTime) / 1000).toFixed(2) + "s, file size " + formatSize(getContentSize(page.content)), options, "step");
+		logStats(page.stats, options);
+		ui.onEndPage(true);
 		if (options.displayStats) {
 			console.log("SingleFile stats"); // eslint-disable-line no-console
 			console.table(page.stats); // eslint-disable-line no-console
@@ -472,4 +501,79 @@ async function processPage(options) {
 		await new Promise(resolve => setTimeout(resolve, options.delayAfterProcessing * 1000));
 	}
 	return page;
+}
+
+// Local modification: helpers for the verbose log
+
+function describeOptions(options) {
+	const flags = [
+		["deferred content", options.loadDeferredContent],
+		["frames", !options.removeFrames],
+		["remove hidden elements", options.removeHiddenElements],
+		["remove unused styles", options.removeUnusedStyles],
+		["remove unused fonts", options.removeUnusedFonts],
+		["compress HTML", options.compressHTML],
+		["block scripts", options.blockScripts],
+		["block videos", options.blockVideos],
+		["save favicon", options.saveFavicon]
+	];
+	return flags.map(([label, value]) => label + " " + (value ? "on" : "off")).join(", ");
+}
+
+function describeMetadata(metadata) {
+	const parts = Object.entries(metadata.meta).map(([group, values]) => group + " " + Object.keys(values).length);
+	if (metadata.jsonLd.length) {
+		parts.push("JSON-LD " + metadata.jsonLd.length);
+	}
+	if (metadata.links.length) {
+		parts.push("links " + metadata.links.length);
+	}
+	if (metadata.identifiers.doi) {
+		parts.push("DOI " + metadata.identifiers.doi);
+	}
+	return parts.length ? " (" + parts.join(", ") + ")" : "";
+}
+
+function logStats(stats, options) {
+	if (stats && stats.processed) {
+		const parts = Object.keys(stats.processed)
+			.filter(key => stats.processed[key] || (stats.discarded && stats.discarded[key]))
+			.map(key => key + ": " + stats.processed[key] + (stats.discarded && stats.discarded[key] ? " (" + stats.discarded[key] + " discarded)" : ""));
+		if (parts.length) {
+			ui.logVerbose("Stats: " + parts.join(", "), options);
+		}
+	}
+}
+
+function getContentSize(content) {
+	if (typeof content == "string") {
+		return new Blob([content]).size;
+	}
+	if (content && content.byteLength !== undefined) {
+		return content.byteLength;
+	}
+	if (content && content.length !== undefined) {
+		return content.length;
+	}
+	return 0;
+}
+
+function formatSize(size) {
+	if (size < 1024) {
+		return size + " B";
+	}
+	if (size < 1024 * 1024) {
+		return (size / 1024).toFixed(1) + " KB";
+	}
+	return (size / (1024 * 1024)).toFixed(2) + " MB";
+}
+
+function shortenURL(url) {
+	if (!url) {
+		return "";
+	}
+	if (url.startsWith("data:")) {
+		return url.substring(0, 40) + "… (data URI)";
+	}
+	return url.length > 160 ? url.substring(0, 157) + "…" : url;
 }

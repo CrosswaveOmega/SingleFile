@@ -41,6 +41,18 @@ function init(businessApi) {
 
 if (BROWSER_COMMANDS_API_SUPPORTED) {
 	commands.onCommand.addListener(async command => {
+		// Local modification: every shortcut saves only the current tab, as the whole page.
+		const [activeTab] = await queryTabs({ currentWindow: true, active: true });
+		if (activeTab && (command == "save-selected-tabs" || command == "save-all-tabs" || command == "save-entire-tabs" || command.startsWith("custom-command-"))) {
+			let options = {};
+			if (command.startsWith("custom-command-")) {
+				const profiles = await config.getProfiles();
+				const selectedProfile = Object.keys(profiles).find(profile => profiles[profile].customShortcut == command);
+				options = selectedProfile ? profiles[selectedProfile] : {};
+			}
+			business.saveTabs([activeTab], options);
+			return;
+		}
 		if (command == "save-selected-tabs") {
 			const highlightedTabs = await queryTabs({ currentWindow: true, highlighted: true });
 			business.saveTabs(highlightedTabs, { optionallySelected: true });

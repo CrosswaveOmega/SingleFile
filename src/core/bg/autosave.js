@@ -25,12 +25,9 @@
 
 import * as config from "./config.js";
 import * as business from "./business.js";
-import * as companion from "./companion.js";
 import * as downloads from "./downloads.js";
-import * as tabsData from "./tabs-data.js";
 import * as ui from "./../../ui/bg/index.js";
 import { getPageData } from "./../../index.js";
-import * as woleet from "./../../lib/woleet/woleet.js";
 import { autoSaveIsEnabled } from "./autosave-util.js";
 import { enableReferrerOnError } from "./requests.js";
 import { fetchResource } from "./../../lib/single-file/fetch/bg/fetch.js";
@@ -40,7 +37,6 @@ const replacedTabIds = {};
 
 export {
 	onMessage,
-	onMessageExternal,
 	onInit,
 	onTabUpdated,
 	onTabRemoved,
@@ -117,17 +113,6 @@ async function onTabReplaced(addedTabId, removedTabId) {
 	}
 }
 
-async function onMessageExternal(message, currentTab) {
-	if (message.method == "enableAutoSave") {
-		const allTabsData = await tabsData.get(currentTab.id);
-		allTabsData[currentTab.id].autoSave = message.enabled;
-		await tabsData.set(allTabsData);
-		ui.refreshTab(currentTab);
-	}
-	if (message.method == "isAutoSaveEnabled") {
-		return autoSaveIsEnabled(currentTab);
-	}
-}
 
 async function onInit(tab) {
 	const [options, autoSaveEnabled] = await Promise.all([config.getOptions(tab.url, true), autoSaveIsEnabled(tab)]);
@@ -166,109 +151,35 @@ async function saveContent(message, tab) {
 		options.tabIndex = tab.index;
 		let pageData;
 		try {
-			if (options.autoSaveExternalSave) {
-				await companion.externalSave(options);
-			} else {
-				if (options.passReferrerOnError) {
-					enableReferrerOnError();
+			if (options.passReferrerOnError) {
+				enableReferrerOnError();
+			}
+			options.tabId = tabId;
+			pageData = await getPageData(options, { fetch }, null, null);
+			const testSkip = await downloads.testSkipSave(pageData.filename, options);
+			const skipped = testSkip.skipped;
+			options.filenameConflictAction = testSkip.filenameConflictAction;
+			if (!skipped) {
+				let { content, mimeType: type } = pageData;
+				if (options.compressContent) {
+					content = new Blob([new Uint8Array(content)], { type });
 				}
-				options.tabId = tabId;
-				pageData = await getPageData(options, { fetch }, null, null);
-				let skipped;
-				if (!options.saveToGDrive && !options.saveWithWebDAV && !options.saveWithMCP && !options.saveToGitHub && !options.saveToDropbox && !options.saveWithCompanion && !options.saveToRestFormApi && !options.saveToS3) {
-					const testSkip = await downloads.testSkipSave(pageData.filename, options);
-					skipped = testSkip.skipped;
-					options.filenameConflictAction = testSkip.filenameConflictAction;
+				if (!(content instanceof Blob)) {
+					content = new Blob([content], { type });
 				}
-				if (!skipped) {
-					let { content, mimeType: type } = pageData;
-					if (options.compressContent) {
-						content = new Blob([new Uint8Array(content)], { type });
+				pageData.url = URL.createObjectURL(content);
+				await downloads.downloadPage(pageData, options);
+				if (options.openSavedPage) {
+					const createTabProperties = { active: true, url: "/src/ui/pages/viewer.html?compressed=true&blobURI=" + URL.createObjectURL(content), windowId: tab.windowId };
+					const index = tab.index;
+					try {
+						await browser.tabs.get(tabId);
+						createTabProperties.index = index + 1;
+						// eslint-disable-next-line no-unused-vars
+					} catch (error) {
+						createTabProperties.index = index;
 					}
-					if (options.saveToGDrive) {
-						if (!(content instanceof Blob)) {
-							content = new Blob([content], { type });
-						}
-						await downloads.saveToGDrive(message.taskId, downloads.encodeSharpCharacter(pageData.filename), content, {
-							forceWebAuthFlow: options.forceWebAuthFlow
-						}, {
-							filenameConflictAction: options.filenameConflictAction
-						});
-					} else if (options.saveToDropbox) {
-						if (!(content instanceof Blob)) {
-							content = new Blob([content], { type });
-						}
-						await downloads.saveToDropbox(message.taskId, downloads.encodeSharpCharacter(pageData.filename), content, {
-							filenameConflictAction: options.filenameConflictAction
-						});
-					} else if (options.saveWithWebDAV) {
-						await downloads.saveWithWebDAV(message.taskId, downloads.encodeSharpCharacter(pageData.filename), content, options.webDAVURL, options.webDAVUser, options.webDAVPassword, {
-							filenameConflictAction: options.filenameConflictAction
-						});
-					} else if (options.saveWithMCP) {
-						await downloads.saveWithMCP(message.taskId, downloads.encodeSharpCharacter(pageData.filename), content, options.mcpServerUrl, options.mcpAuthToken, {
-							filenameConflictAction: options.filenameConflictAction
-						});
-					} else if (options.saveToGitHub) {
-						await (await downloads.saveToGitHub(message.taskId, downloads.encodeSharpCharacter(pageData.filename), content, options.githubToken, options.githubUser, options.githubRepository, options.githubBranch, {
-							filenameConflictAction: options.filenameConflictAction
-						})).pushPromise;
-					} else if (options.saveWithCompanion && !options.compressContent) {
-						await companion.save({
-							filename: pageData.filename,
-							content: pageData.content,
-							title: pageData.title,
-							url: options.url,
-							filenameConflictAction: options.filenameConflictAction
-						});
-					} else if (options.saveToRestFormApi) {
-						await downloads.saveToRestFormApi(
-							message.taskId,
-							pageData.filename,
-							content,
-							options.url,
-							options.saveToRestFormApiToken,
-							options.saveToRestFormApiUrl,
-							options.saveToRestFormApiFileFieldName,
-							options.saveToRestFormApiUrlFieldName
-						);
-					} else if (options.saveToS3) {
-						if (!(content instanceof Blob)) {
-							content = new Blob([content], { type });
-						}
-						await downloads.saveToS3(
-							message.taskId,
-							pageData.filename,
-							content,
-							options.S3Domain,
-							options.S3Region,
-							options.S3Bucket,
-							options.S3AccessKey,
-							options.S3SecretKey,
-							{ filenameConflictAction: options.filenameConflictAction }
-						);
-					} else {
-						if (!(content instanceof Blob)) {
-							content = new Blob([content], { type });
-						}
-						pageData.url = URL.createObjectURL(content);
-						await downloads.downloadPage(pageData, options);
-					}
-					if (options.openSavedPage) {
-						const createTabProperties = { active: true, url: "/src/ui/pages/viewer.html?compressed=true&blobURI=" + URL.createObjectURL(content), windowId: tab.windowId };
-						const index = tab.index;
-						try {
-							await browser.tabs.get(tabId);
-							createTabProperties.index = index + 1;
-							// eslint-disable-next-line no-unused-vars
-						} catch (error) {
-							createTabProperties.index = index;
-						}
-						browser.tabs.create(createTabProperties);
-					}
-					if (pageData.hash) {
-						await woleet.anchor(pageData.hash, options.woleetKey);
-					}
+					browser.tabs.create(createTabProperties);
 				}
 			}
 		} finally {

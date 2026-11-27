@@ -29,14 +29,11 @@ import * as archive from "./archive.js";
 import * as autosave from "./autosave.js";
 import * as autoSaveTabs from "./autosave-tabs.js";
 import * as bookmarks from "./bookmarks.js";
-import * as companion from "./companion.js";
 import * as downloads from "./downloads.js";
 import * as editor from "./editor.js";
 import * as requests from "./requests.js";
 import * as tabsData from "./tabs-data.js";
 import * as tabs from "./tabs.js";
-import * as externalCapturePermissions from "./external-capture-permissions.js";
-import * as externalMesssages from "./external-messages.js";
 import * as ui from "./../../ui/bg/index.js";
 import "./../../lib/single-file/background.js";
 
@@ -92,14 +89,8 @@ function onMessage(message, sender) {
 	if (message.method.startsWith("bookmarks.")) {
 		return bookmarks.onMessage(message, sender);
 	}
-	if (message.method.startsWith("companion.")) {
-		return companion.onMessage(message, sender);
-	}
 	if (message.method.startsWith("requests.")) {
 		return requests.onMessage(message, sender);
-	}
-	if (message.method.startsWith("externalCapture.")) {
-		return externalCapturePermissions.onMessage(message, sender);
 	}
 	if (message.method.startsWith("bootstrap.")) {
 		return bootstrap.onMessage(message, sender);
@@ -109,6 +100,5 @@ function onMessage(message, sender) {
 	}
 }
 
-if (browser.runtime.onMessageExternal) {
-	browser.runtime.onMessageExternal.addListener(externalMesssages.onMessage);
-}
+// Local modification: the companion app (native messaging) and external capture (other
+// extensions or apps asking SingleFile to save pages) were removed: everything runs in the browser.

@@ -23,50 +23,29 @@
 
 /* global browser, singlefile, URL, fetch, document, Blob */
 
-import * as config from "./config.js";
 import * as bookmarks from "./bookmarks.js";
-import * as companion from "./companion.js";
 import * as business from "./business.js";
 import * as archiveStore from "./archive-store.js";
 import * as editor from "./editor.js";
-import { launchWebAuthFlow, extractAuthCode, sendMessage } from "./tabs-util.js";
+import { sendMessage } from "./tabs-util.js";
 import * as ui from "./../../ui/bg/index.js";
-import * as woleet from "./../../lib/woleet/woleet.js";
-import { GDrive } from "./../../lib/gdrive/gdrive.js";
-import { Dropbox } from "./../../lib/dropbox/dropbox.js";
-import { WebDAV } from "./../../lib/webdav/webdav.js";
-import { GitHub } from "./../../lib/github/github.js";
-import { S3 } from "./../../lib/s3/s3.js";
-import { MCP } from "./../../lib/mcp/mcp.js";
 import { download } from "./download-util.js";
 import * as yabson from "./../../lib/yabson/yabson.js";
-import { RestFormApi } from "../../lib/../lib/rest-form-api/index.js";
 
 const partialContents = new Map();
 const tabData = new Map();
 const viewerBlobURLs = new Map();
-const SCOPES = ["https://www.googleapis.com/auth/drive.file"];
 const CONFLICT_ACTION_SKIP = "skip";
 const CONFLICT_ACTION_UNIQUIFY = "uniquify";
 const REGEXP_ESCAPE = /([{}()^$&.*?/+|[\\\\]|\]|-)/g;
-const ARCHIVE_MODULE_PATH = "/lib/single-file-archive.js";
 const ZIP_SCRIPT_PATH = "/lib/single-file-zip.min.js";
 const SELF_EXTRACTING_ARCHIVE_MIME_TYPE = "text/html";
 const ARCHIVE_MIME_TYPE = "application/zip";
 const ARCHIVE_FAILURE_COUNT_MESSAGE = " tab(s) could not be saved in the archive: ";
 const ARCHIVE_FAILURE_SEPARATOR = ", ";
-let GDRIVE_CLIENT_ID = "207618107333-h1220p1oasj3050kr5r416661adm091a.apps.googleusercontent.com";
-let GDRIVE_CLIENT_KEY = "VQJ8Gq8Vxx72QyxPyeLtWvUt";
-const DROPBOX_CLIENT_ID = "s50p6litdvuzrtb";
-const DROPBOX_CLIENT_KEY = "i1vzwllesr14fzd";
-
-const gDriveOauth2 = browser.runtime.getManifest().oauth2;
-if (gDriveOauth2) {
-	GDRIVE_CLIENT_ID = gDriveOauth2.client_id;
-	GDRIVE_CLIENT_KEY = gDriveOauth2.client_secret;
-}
-const gDrive = new GDrive(GDRIVE_CLIENT_ID, GDRIVE_CLIENT_KEY, SCOPES);
-const dropbox = new Dropbox(DROPBOX_CLIENT_ID, DROPBOX_CLIENT_KEY);
+// Local modification: all cloud upload destinations (Google Drive, Dropbox, GitHub, WebDAV, S3, MCP,
+// REST form API) and the Woleet proof of existence were removed. Pages are only saved to disk,
+// or to the clipboard. The companion app (native messaging) was removed as well.
 
 browser.tabs.onRemoved.addListener(tabId => {
 	const blobURL = viewerBlobURLs.get(tabId);
@@ -82,13 +61,6 @@ export {
 	onMessage,
 	downloadPage,
 	testSkipSave,
-	saveToGDrive,
-	saveToGitHub,
-	saveToDropbox,
-	saveWithWebDAV,
-	saveToRestFormApi,
-	saveToS3,
-	saveWithMCP,
 	saveArchive,
 	encodeSharpCharacter
 };
@@ -97,26 +69,7 @@ async function onMessage(message, sender) {
 	if (message.method.endsWith(".download")) {
 		return downloadTabPage(message, sender.tab);
 	}
-	if (message.method.endsWith(".disableGDrive")) {
-		const authInfo = await config.getAuthInfo();
-		config.removeAuthInfo();
-		await gDrive.revokeAuthToken(authInfo && (authInfo.accessToken || authInfo.revokableAccessToken));
-		return {};
-	}
-	if (message.method.endsWith(".disableDropbox")) {
-		const authInfo = await config.getDropboxAuthInfo();
-		config.removeDropboxAuthInfo();
-		await dropbox.revokeAuthToken(authInfo && (authInfo.accessToken || authInfo.revokableAccessToken));
-		return {};
-	}
 	if (message.method.endsWith(".end")) {
-		if (message.hash) {
-			try {
-				await woleet.anchor(message.hash, message.woleetKey);
-			} catch (error) {
-				ui.onError(sender.tab.id, error.message, error.link, error.stack);
-			}
-		}
 		business.onSaveEnd(message.taskId);
 		return {};
 	}
@@ -208,7 +161,6 @@ async function downloadContent(blob, tab, incognito, message) {
 	const tabId = tab.id;
 	try {
 		let skipped;
-		const prompt = filename => promptFilename(tabId, filename);
 		let response;
 		if (message.openEditor) {
 			ui.onEdit(tabId);
@@ -216,54 +168,6 @@ async function downloadContent(blob, tab, incognito, message) {
 		} else if (message.saveToClipboard) {
 			message.content = await blob.text();
 			saveToClipboard(message);
-		} else if (message.saveWithWebDAV) {
-			response = await saveWithWebDAV(message.taskId, encodeSharpCharacter(message.filename), blob, message.webDAVURL, message.webDAVUser, message.webDAVPassword, { filenameConflictAction: message.filenameConflictAction, prompt });
-		} else if (message.saveWithMCP) {
-			response = await saveWithMCP(message.taskId, encodeSharpCharacter(message.filename), blob, message.mcpServerUrl, message.mcpAuthToken, { filenameConflictAction: message.filenameConflictAction, prompt });
-		} else if (message.saveToGDrive) {
-			await saveToGDrive(message.taskId, encodeSharpCharacter(message.filename), blob, {
-				forceWebAuthFlow: message.forceWebAuthFlow
-			}, {
-				onProgress: (offset, size) => ui.onUploadProgress(tabId, offset, size),
-				filenameConflictAction: message.filenameConflictAction,
-				prompt
-			});
-		} else if (message.saveToDropbox) {
-			await saveToDropbox(message.taskId, encodeSharpCharacter(message.filename), blob, {
-				onProgress: (offset, size) => ui.onUploadProgress(tabId, offset, size),
-				filenameConflictAction: message.filenameConflictAction,
-				prompt
-			});
-		} else if (message.saveToGitHub) {
-			response = await saveToGitHub(message.taskId, encodeSharpCharacter(message.filename), blob, message.githubToken, message.githubUser, message.githubRepository, message.githubBranch, {
-				filenameConflictAction: message.filenameConflictAction,
-				prompt
-			});
-			await response.pushPromise;
-		} else if (message.saveWithCompanion) {
-			await companion.save({
-				filename: message.filename,
-				content: await blob.text(),
-				title: message.title,
-				url: message.originalUrl,
-				filenameConflictAction: message.filenameConflictAction
-			});
-		} else if (message.saveToRestFormApi) {
-			response = await saveToRestFormApi(
-				message.taskId,
-				message.filename,
-				blob,
-				message.originalUrl,
-				message.saveToRestFormApiToken,
-				message.saveToRestFormApiUrl,
-				message.saveToRestFormApiFileFieldName,
-				message.saveToRestFormApiUrlFieldName
-			);
-		} else if (message.saveToS3) {
-			response = await saveToS3(message.taskId, encodeSharpCharacter(message.filename), blob, message.S3Domain, message.S3Region, message.S3Bucket, message.S3AccessKey, message.S3SecretKey, {
-				filenameConflictAction: message.filenameConflictAction,
-				prompt
-			});
 		} else {
 			const testSkip = await testSkipSave(message.filename, message);
 			skipped = testSkip.skipped;
@@ -385,7 +289,7 @@ async function saveArchive(pages, message, tab) {
 	const mimeType = message.selfExtractingArchive ? SELF_EXTRACTING_ARCHIVE_MIME_TYPE : ARCHIVE_MIME_TYPE;
 	const archiveMessage = Object.assign({}, message, { url: null });
 	try {
-		const { createPagesArchive } = await import(ARCHIVE_MODULE_PATH);
+		const { createPagesArchive } = await import("/lib/single-file-archive.js");
 		const content = await createPagesArchive(pages.map(page => ({
 			url: page.url,
 			title: page.title,
@@ -426,11 +330,7 @@ function onDownloadError(tabId, error) {
 async function saveCompressedContent(blob, mimeType, message, tab) {
 	const tabId = tab.id;
 	let skipped;
-	const prompt = filename => promptFilename(tabId, filename);
-	let response, hash;
-	if (message.addProof && !message.openEditor) {
-		hash = await singlefile.helper.digest("SHA-256", new Uint8Array(await blob.arrayBuffer()));
-	}
+	let response;
 	if (message.openEditor) {
 		ui.onEdit(tabId);
 		await editor.open({
@@ -454,46 +354,6 @@ async function saveCompressedContent(blob, mimeType, message, tab) {
 		if (response.error) {
 			throw new Error(response.error);
 		}
-	} else if (message.saveWithWebDAV) {
-		response = await saveWithWebDAV(message.taskId, encodeSharpCharacter(message.filename), blob, message.webDAVURL, message.webDAVUser, message.webDAVPassword, { filenameConflictAction: message.filenameConflictAction, prompt });
-	} else if (message.saveWithMCP) {
-		response = await saveWithMCP(message.taskId, encodeSharpCharacter(message.filename), blob, message.mcpServerUrl, message.mcpAuthToken, { filenameConflictAction: message.filenameConflictAction, prompt });
-	} else if (message.saveToGDrive) {
-		await saveToGDrive(message.taskId, encodeSharpCharacter(message.filename), blob, {
-			forceWebAuthFlow: message.forceWebAuthFlow
-		}, {
-			onProgress: (offset, size) => ui.onUploadProgress(tabId, offset, size),
-			filenameConflictAction: message.filenameConflictAction,
-			prompt
-		});
-	} else if (message.saveToDropbox) {
-		await saveToDropbox(message.taskId, encodeSharpCharacter(message.filename), blob, {
-			onProgress: (offset, size) => ui.onUploadProgress(tabId, offset, size),
-			filenameConflictAction: message.filenameConflictAction,
-			prompt
-		});
-	} else if (message.saveToGitHub) {
-		response = await saveToGitHub(message.taskId, encodeSharpCharacter(message.filename), blob, message.githubToken, message.githubUser, message.githubRepository, message.githubBranch, {
-			filenameConflictAction: message.filenameConflictAction,
-			prompt
-		});
-		await response.pushPromise;
-	} else if (message.saveToRestFormApi) {
-		response = await saveToRestFormApi(
-			message.taskId,
-			message.filename,
-			blob,
-			message.originalUrl,
-			message.saveToRestFormApiToken,
-			message.saveToRestFormApiUrl,
-			message.saveToRestFormApiFileFieldName,
-			message.saveToRestFormApiUrlFieldName
-		);
-	} else if (message.saveToS3) {
-		response = await saveToS3(message.taskId, encodeSharpCharacter(message.filename), blob, message.S3Domain, message.S3Region, message.S3Bucket, message.S3AccessKey, message.S3SecretKey, {
-			filenameConflictAction: message.filenameConflictAction,
-			prompt
-		});
 	} else {
 		const testSkip = await testSkipSave(message.filename, message);
 		skipped = testSkip.skipped;
@@ -528,9 +388,6 @@ async function saveCompressedContent(blob, mimeType, message, tab) {
 	if (message.openSavedPage && !message.openEditor && !skipped) {
 		await openViewerTab(tab, URL.createObjectURL(blob), { compressed: true });
 	}
-	if (hash && !skipped) {
-		await woleet.anchor(hash, message.woleetKey);
-	}
 }
 
 async function openViewerTab(tab, blobURL, { compressed } = {}) {
@@ -548,160 +405,6 @@ function encodeSharpCharacter(path) {
 
 function getRegExp(string) {
 	return string.replace(REGEXP_ESCAPE, "\\$1");
-}
-
-async function getAuthInfo(authOptions, force) {
-	let authInfo = await config.getAuthInfo();
-	const options = {
-		interactive: true,
-		forceWebAuthFlow: authOptions.forceWebAuthFlow,
-		launchWebAuthFlow: (options, authFlow) => launchWebAuthFlow(options, authFlow),
-		extractAuthCode: (authURL, authFlow) => extractAuthCode(authURL, authFlow)
-	};
-	gDrive.setAuthInfo(authInfo, options);
-	if (!authInfo || !authInfo.accessToken || force) {
-		authInfo = await gDrive.auth(options);
-		if (authInfo) {
-			await config.setAuthInfo(authInfo);
-		} else {
-			await config.removeAuthInfo();
-		}
-	}
-	return authInfo;
-}
-
-async function getDropboxAuthInfo(force) {
-	let authInfo = await config.getDropboxAuthInfo();
-	const options = {
-		launchWebAuthFlow: (options, authFlow) => launchWebAuthFlow(options, authFlow),
-		extractAuthCode: (authURL, authFlow) => extractAuthCode(authURL, authFlow)
-	};
-	dropbox.setAuthInfo(authInfo);
-	if (!authInfo || !authInfo.accessToken || force) {
-		authInfo = await dropbox.auth(options);
-		if (authInfo) {
-			await config.setDropboxAuthInfo(authInfo);
-		} else {
-			await config.removeDropboxAuthInfo();
-		}
-	}
-	return authInfo;
-}
-
-async function saveToGitHub(taskId, filename, content, githubToken, githubUser, githubRepository, githubBranch, { filenameConflictAction, prompt }) {
-	try {
-		const taskInfo = business.getTaskInfo(taskId);
-		if (!taskInfo || !taskInfo.cancelled) {
-			const client = new GitHub(githubToken, githubUser, githubRepository, githubBranch);
-			business.setCancelCallback(taskId, () => client.abort());
-			return await client.upload(filename, content, { filenameConflictAction, prompt });
-		}
-	} catch (error) {
-		throw new Error(error.message + " (GitHub)", { cause: error });
-	}
-}
-
-async function saveToS3(taskId, filename, blob, domain, region, bucket, accessKey, secretKey, { filenameConflictAction, prompt }) {
-	try {
-		const taskInfo = business.getTaskInfo(taskId);
-		if (!taskInfo || !taskInfo.cancelled) {
-			const client = new S3(region, bucket, accessKey, secretKey, domain);
-			business.setCancelCallback(taskId, () => client.abort());
-			return await client.upload(filename, blob, { filenameConflictAction, prompt });
-		}
-	} catch (error) {
-		throw new Error(error.message + " (S3)", { cause: error });
-	}
-}
-
-async function saveWithWebDAV(taskId, filename, content, url, username, password, { filenameConflictAction, prompt }) {
-	try {
-		const taskInfo = business.getTaskInfo(taskId);
-		if (!taskInfo || !taskInfo.cancelled) {
-			const client = new WebDAV(url, username, password);
-			business.setCancelCallback(taskId, () => client.abort());
-			return await client.upload(filename, content, { filenameConflictAction, prompt });
-		}
-	} catch (error) {
-		throw new Error(error.message + " (WebDAV)", { cause: error });
-	}
-}
-
-async function saveWithMCP(taskId, filename, content, serverUrl, authToken, { filenameConflictAction, prompt }) {
-	try {
-		const taskInfo = business.getTaskInfo(taskId);
-		if (!taskInfo || !taskInfo.cancelled) {
-			const client = new MCP(serverUrl, authToken);
-			business.setCancelCallback(taskId, () => client.abort());
-			return await client.upload(filename, content, { filenameConflictAction, prompt });
-		}
-	} catch (error) {
-		throw new Error(error.message + " (MCP)", { cause: error });
-	}
-}
-
-async function saveToGDrive(taskId, filename, blob, authOptions, uploadOptions) {
-	try {
-		await getAuthInfo(authOptions);
-		const taskInfo = business.getTaskInfo(taskId);
-		if (!taskInfo || !taskInfo.cancelled) {
-			return await gDrive.upload(filename, blob, uploadOptions, callback => business.setCancelCallback(taskId, callback));
-		}
-	}
-	catch (error) {
-		if (error.message == "invalid_token") {
-			let authInfo;
-			try {
-				authInfo = await gDrive.refreshAuthToken();
-			} catch (error) {
-				if (error.message == "unknown_token") {
-					authInfo = await getAuthInfo(authOptions, true);
-				} else {
-					throw new Error(error.message + " (Google Drive)", { cause: error });
-				}
-			}
-			if (authInfo) {
-				await config.setAuthInfo(authInfo);
-			} else {
-				await config.removeAuthInfo();
-			}
-			return await saveToGDrive(taskId, filename, blob, authOptions, uploadOptions);
-		} else {
-			throw new Error(error.message + " (Google Drive)", { cause: error });
-		}
-	}
-}
-
-async function saveToDropbox(taskId, filename, blob, uploadOptions) {
-	try {
-		await getDropboxAuthInfo();
-		const taskInfo = business.getTaskInfo(taskId);
-		if (!taskInfo || !taskInfo.cancelled) {
-			return await dropbox.upload(filename, blob, uploadOptions, callback => business.setCancelCallback(taskId, callback));
-		}
-	}
-	catch (error) {
-		if (error.message == "invalid_token") {
-			let authInfo;
-			try {
-				authInfo = await dropbox.refreshAuthToken();
-			} catch (error) {
-				if (error.message == "unknown_token") {
-					authInfo = await getDropboxAuthInfo(true);
-				} else {
-					throw new Error(error.message + " (Dropbox)", { cause: error });
-				}
-			}
-			if (authInfo) {
-				await config.setDropboxAuthInfo(authInfo);
-			} else {
-				await config.removeDropboxAuthInfo();
-			}
-			return await saveToDropbox(taskId, filename, blob, uploadOptions);
-		} else {
-			throw new Error(error.message + " (Dropbox)", { cause: error });
-		}
-	}
 }
 
 async function testSkipSave(filename, options) {
@@ -771,19 +474,6 @@ function saveToClipboard(pageData) {
 		event.clipboardData.setData(pageData.mimeType, pageData.content);
 		event.clipboardData.setData("text/plain", pageData.content);
 		event.preventDefault();
-	}
-}
-
-async function saveToRestFormApi(taskId, filename, content, url, token, restApiUrl, fileFieldName, urlFieldName) {
-	try {
-		const taskInfo = business.getTaskInfo(taskId);
-		if (!taskInfo || !taskInfo.cancelled) {
-			const client = new RestFormApi(token, restApiUrl, fileFieldName, urlFieldName);
-			business.setCancelCallback(taskId, () => client.abort());
-			return await client.upload(filename, content, url);
-		}
-	} catch (error) {
-		throw new Error(error.message + " (RestFormApi)", { cause: error });
 	}
 }
 

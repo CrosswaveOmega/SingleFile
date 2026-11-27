@@ -1050,7 +1050,8 @@ Readability.prototype = {
       return null;
     }
 
-    var pageCacheHtml = page.innerHTML;
+    // Local modification: cache a clone instead of an HTML string (avoids innerHTML)
+    var pageCache = page.cloneNode(true);
 
     while (true) {
       this.log("Starting grabArticle loop");
@@ -1572,7 +1573,13 @@ Readability.prototype = {
       if (textLength < this._charThreshold) {
         parseSuccessful = false;
         // eslint-disable-next-line no-unsanitized/property
-        page.innerHTML = pageCacheHtml;
+        while (page.firstChild) {
+          page.removeChild(page.firstChild);
+        }
+        var restoredPage = pageCache.cloneNode(true);
+        while (restoredPage.firstChild) {
+          page.appendChild(restoredPage.firstChild);
+        }
 
         this._attempts.push({
           articleContent,
@@ -1950,8 +1957,20 @@ Readability.prototype = {
       // document contents, so doing this should be safe.
       // (Also we heavily discourage people from allowing script to
       // run at all in this document...)
-      // eslint-disable-next-line no-unsanitized/property
-      tmp.innerHTML = noscript.innerHTML;
+      // Local modification: parse the noscript content with DOMParser (inert, no scripts run)
+      // instead of assigning it to innerHTML
+      if (typeof DOMParser == "function") {
+        var parsedNoscript = new DOMParser().parseFromString("<!DOCTYPE html><body>" + noscript.innerHTML, "text/html");
+        var parsedChildren = Array.from(parsedNoscript.body.childNodes);
+        for (var parsedIndex = 0; parsedIndex < parsedChildren.length; parsedIndex++) {
+          tmp.appendChild(doc.importNode(parsedChildren[parsedIndex], true));
+        }
+      } else {
+        var noscriptChildren = Array.from(noscript.childNodes);
+        for (var childIndex = 0; childIndex < noscriptChildren.length; childIndex++) {
+          tmp.appendChild(noscriptChildren[childIndex].cloneNode(true));
+        }
+      }
 
       // If noscript has previous sibling and it only contains image,
       // replace it with noscript content. However we also keep old

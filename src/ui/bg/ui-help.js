@@ -29,9 +29,7 @@ let BACKGROUND_SAVE_SUPPORTED,
 	AUTO_OPEN_EDITOR_SUPPORTED,
 	INFOBAR_SUPPORTED,
 	BOOKMARKS_API_SUPPORTED,
-	IDENTITY_API_SUPPORTED,
 	CLIPBOARD_API_SUPPORTED,
-	NATIVE_API_API_SUPPORTED,
 	WEB_BLOCKING_API_SUPPORTED,
 	SHARE_API_SUPPORTED;
 browser.runtime.sendMessage({ method: "config.getConstants" }).then(data => {
@@ -42,9 +40,7 @@ browser.runtime.sendMessage({ method: "config.getConstants" }).then(data => {
 		AUTO_OPEN_EDITOR_SUPPORTED,
 		INFOBAR_SUPPORTED,
 		BOOKMARKS_API_SUPPORTED,
-		IDENTITY_API_SUPPORTED,
 		CLIPBOARD_API_SUPPORTED,
-		NATIVE_API_API_SUPPORTED,
 		WEB_BLOCKING_API_SUPPORTED,
 		SHARE_API_SUPPORTED
 	} = data);
@@ -76,16 +72,8 @@ function init() {
 	if (!INFOBAR_SUPPORTED) {
 		document.getElementById("displayInfobarOption").hidden = true;
 	}
-	if (!IDENTITY_API_SUPPORTED) {
-		document.getElementById("saveToGDriveOption").hidden = true;
-		document.getElementById("saveToGDriveHint").hidden = true;
-		document.getElementById("saveToDropboxOption").hidden = true;
-	}
 	if (!CLIPBOARD_API_SUPPORTED) {
 		document.getElementById("saveToClipboardOption").hidden = true;
-	}
-	if (!NATIVE_API_API_SUPPORTED) {
-		document.getElementById("saveWithCompanionOption").hidden = true;
 	}
 	if (!WEB_BLOCKING_API_SUPPORTED) {
 		document.getElementById("passReferrerOnErrorOption").hidden = true;

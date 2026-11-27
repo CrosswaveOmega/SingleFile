@@ -24,7 +24,7 @@
 /* global browser */
 
 import * as config from "./../../core/bg/config.js";
-import { queryTabs, isPageId } from "./../../core/bg/tabs-util.js";
+import { isPageId } from "./../../core/bg/tabs-util.js";
 import * as tabsData from "./../../core/bg/tabs-data.js";
 import { autoSaveIsEnabled } from "../../core/bg/autosave-util.js";
 
@@ -113,12 +113,8 @@ const BUTTON_STATES = {
 let business;
 
 browser.browserAction.onClicked.addListener(async tab => {
-	const highlightedTabs = await queryTabs({ currentWindow: true, highlighted: true });
-	if (highlightedTabs.length <= 1) {
-		toggleSaveTab(tab);
-	} else {
-		business.saveTabs(highlightedTabs);
-	}
+	// Local modification: always save (or cancel) only the current tab, even if several tabs are highlighted.
+	toggleSaveTab(tab);
 
 	function toggleSaveTab(tab) {
 		if (business.isSavingTab(tab)) {

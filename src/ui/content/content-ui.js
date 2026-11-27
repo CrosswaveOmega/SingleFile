@@ -21,7 +21,7 @@
  *   Source.
  */
 
-/* global browser, document, prompt, getComputedStyle, addEventListener, removeEventListener, requestAnimationFrame, setTimeout, getSelection, Node, NodeFilter, URL */
+/* global browser, document, prompt, getComputedStyle, addEventListener, removeEventListener, requestAnimationFrame, setTimeout, clearTimeout, getSelection, Node, NodeFilter, URL */
 
 const singlefile = globalThis.singlefile;
 
@@ -40,6 +40,10 @@ const LOGS_LINE_CLASSNAME = "singlefile-logs-line";
 const LOGS_LINE_TEXT_ELEMENT_CLASSNAME = "singlefile-logs-line-text";
 const LOGS_LINE_STATUS_ELEMENT_CLASSNAME = "singlefile-logs-line-icon";
 const LOGS_LINE_STATUS_DONE_CLASSNAME = "singlefile-logs-line-icon-done";
+const LOGS_VERBOSE_CLASSNAME = "singlefile-logs-verbose";
+const LOGS_VERBOSE_ENTRY_CLASSNAME = "singlefile-logs-verbose-entry";
+const LOGS_VERBOSE_TIME_CLASSNAME = "singlefile-logs-verbose-time";
+const LOGS_VERBOSE_MAX_ENTRIES = 2000;
 const SINGLE_FILE_UI_ELEMENT_CLASS = singlefile.helper.SINGLE_FILE_UI_ELEMENT_CLASS;
 const SELECT_PX_THRESHOLD = 8;
 const TEXT_FIELD_TAG_NAMES = ["INPUT", "TEXTAREA"];
@@ -64,7 +68,7 @@ function getMessage(messageName, defaultMessage) {
 const markedElements = new Set();
 const selectedTextNodes = new Set();
 
-let selectedAreaElement, logsWindowElement, backdropStyleElement;
+let selectedAreaElement, logsWindowElement, backdropStyleElement, verboseStartTime, removeLogsTimeout;
 createLogsWindowElement();
 
 export {
@@ -85,7 +89,9 @@ export {
 	onStartStage,
 	onEndStage,
 	onPageLoading,
-	onLoadPage
+	onLoadPage,
+	logVerbose,
+	endLogs
 };
 
 function promptMessage(message, defaultValue) {
@@ -115,6 +121,12 @@ function onStartPage(options, cancelSave) {
 			}
 		}
 		if (options.logsEnabled) {
+			if (removeLogsTimeout) {
+				clearTimeout(removeLogsTimeout);
+				removeLogsTimeout = null;
+				removeLogsWindow();
+			}
+			verboseStartTime = Date.now();
 			document.documentElement.appendChild(logsWindowElement);
 			showInTopLayer(logsWindowElement);
 		}
@@ -124,19 +136,79 @@ function onStartPage(options, cancelSave) {
 	}
 }
 
-function onEndPage() {
+function onEndPage(keepLogs) {
 	setCancelSaveShortcut(null);
 	const maskElement = document.querySelector(MASK_TAGNAME);
 	if (maskElement) {
 		maskElement.remove();
 	}
+	if (!keepLogs && !removeLogsTimeout) {
+		removeLogsWindow();
+	}
+}
+
+// Local modification: keeps the verbose log on screen for a few seconds after the save
+// so the summary can be read, then removes it. Clicking the panel closes it at once.
+function endLogs(delay) {
+	if (removeLogsTimeout) {
+		clearTimeout(removeLogsTimeout);
+	}
+	if (delay && logsWindowElement && logsWindowElement.isConnected) {
+		removeLogsTimeout = setTimeout(() => {
+			removeLogsTimeout = null;
+			removeLogsWindow();
+		}, delay);
+		logsWindowElement.onclick = () => {
+			clearTimeout(removeLogsTimeout);
+			removeLogsTimeout = null;
+			removeLogsWindow();
+		};
+	} else {
+		removeLogsTimeout = null;
+		removeLogsWindow();
+	}
+}
+
+function removeLogsWindow() {
 	if (logsWindowElement) {
+		logsWindowElement.onclick = null;
 		logsWindowElement.remove();
 	}
 	if (backdropStyleElement) {
 		backdropStyleElement.remove();
 	}
 	clearLogs();
+}
+
+// Local modification: appends a timestamped line to the scrolling verbose log.
+// kind is one of "info", "step", "resource", "ok", "warn" or "error".
+function logVerbose(text, options, kind = "info") {
+	try {
+		if (options && options.logsEnabled && logsWindowElement) {
+			const verboseElement = logsWindowElement.shadowRoot.querySelector("." + LOGS_VERBOSE_CLASSNAME);
+			if (verboseElement) {
+				const atBottom = verboseElement.scrollHeight - verboseElement.scrollTop - verboseElement.clientHeight < 24;
+				const entryElement = document.createElement("div");
+				entryElement.classList.add(LOGS_VERBOSE_ENTRY_CLASSNAME, LOGS_VERBOSE_ENTRY_CLASSNAME + "-" + kind);
+				const timeElement = document.createElement("span");
+				timeElement.classList.add(LOGS_VERBOSE_TIME_CLASSNAME);
+				timeElement.textContent = "+" + ((Date.now() - (verboseStartTime || Date.now())) / 1000).toFixed(2) + "s ";
+				entryElement.appendChild(timeElement);
+				entryElement.appendChild(document.createTextNode(text));
+				entryElement.title = text;
+				verboseElement.appendChild(entryElement);
+				while (verboseElement.childElementCount > LOGS_VERBOSE_MAX_ENTRIES) {
+					verboseElement.firstElementChild.remove();
+				}
+				if (atBottom) {
+					verboseElement.scrollTop = verboseElement.scrollHeight;
+				}
+			}
+		}
+		// eslint-disable-next-line no-unused-vars
+	} catch (error) {
+		// ignored
+	}
 }
 
 function setCancelSaveShortcut(cancelSave) {
@@ -149,6 +221,10 @@ function setCancelSaveShortcut(cancelSave) {
 function onLoadResource(index, maxIndex, options) {
 	if (options.shadowEnabled && options.progressBarEnabled) {
 		updateProgressBar(index, maxIndex);
+	}
+	if (maxIndex) {
+		const percent = Math.floor((index / maxIndex) * 100);
+		updateLog("load-resources", `Resources ${index} / ${maxIndex} (${percent}%)`, index >= maxIndex ? "✓" : "…", options);
 	}
 }
 
@@ -751,13 +827,51 @@ function createLogsWindowElement() {
 					bottom: 24px;
 					left: 8px;
 					z-index: 2147483647;
-					opacity: 0.9;
+					opacity: 0.95;
 					padding: 4px;
 					border-radius: 4px;
 					background-color: white;
 					min-width: ${LOG_PANEL_WIDTH}px;
+					width: min(520px, calc(100vw - 32px));
 					min-height: 16px;
+					box-shadow: 0 2px 12px rgba(0, 0, 0, .25);
 					transition: height 100ms;
+				}
+				.${LOGS_VERBOSE_CLASSNAME} {
+					margin-top: 4px;
+					padding: 4px 2px 2px;
+					border-top: 1px solid #d0d4da;
+					max-height: 40vh;
+					overflow-y: auto;
+					font-family: ui-monospace, Menlo, Consolas, monospace;
+					font-size: 11px;
+					line-height: 1.4;
+					color: #24272c;
+				}
+				.${LOGS_VERBOSE_ENTRY_CLASSNAME} {
+					white-space: nowrap;
+					overflow: hidden;
+					text-overflow: ellipsis;
+				}
+				.${LOGS_VERBOSE_TIME_CLASSNAME} {
+					color: #8a909a;
+				}
+				.${LOGS_VERBOSE_ENTRY_CLASSNAME}-step {
+					font-weight: bold;
+				}
+				.${LOGS_VERBOSE_ENTRY_CLASSNAME}-resource {
+					color: #555b65;
+				}
+				.${LOGS_VERBOSE_ENTRY_CLASSNAME}-ok {
+					color: #055000;
+					font-weight: bold;
+				}
+				.${LOGS_VERBOSE_ENTRY_CLASSNAME}-warn {
+					color: #8a5a00;
+				}
+				.${LOGS_VERBOSE_ENTRY_CLASSNAME}-error {
+					color: #b00020;
+					font-weight: bold;
 				}
 				.${LOGS_LINE_CLASSNAME} {
 					display: flex;
@@ -797,12 +911,31 @@ function createLogsWindowElement() {
 					.${LOGS_LINE_STATUS_ELEMENT_CLASSNAME}.${LOGS_LINE_STATUS_DONE_CLASSNAME} {
 						color: #7dc67d;
 					}
+					.${LOGS_VERBOSE_CLASSNAME} {
+						color: #d4d7dc;
+						border-top-color: #3a3e45;
+					}
+					.${LOGS_VERBOSE_ENTRY_CLASSNAME}-resource {
+						color: #a9aeb7;
+					}
+					.${LOGS_VERBOSE_ENTRY_CLASSNAME}-ok {
+						color: #7dc67d;
+					}
+					.${LOGS_VERBOSE_ENTRY_CLASSNAME}-warn {
+						color: #f0c060;
+					}
+					.${LOGS_VERBOSE_ENTRY_CLASSNAME}-error {
+						color: #ff8a8a;
+					}
 				}
 			`;
 			shadowRoot.appendChild(styleElement);
 			const logsContentElement = document.createElement("div");
 			logsContentElement.classList.add(LOGS_CLASSNAME);
 			shadowRoot.appendChild(logsContentElement);
+			const verboseElement = document.createElement("div");
+			verboseElement.classList.add(LOGS_VERBOSE_CLASSNAME);
+			logsContentElement.appendChild(verboseElement);
 		}
 		// eslint-disable-next-line no-unused-vars
 	} catch (error) {
@@ -818,7 +951,7 @@ function updateLog(id, textContent, textStatus, options) {
 			if (!lineElement) {
 				lineElement = document.createElement("div");
 				lineElement.classList.add(LOGS_LINE_CLASSNAME);
-				logsContentElement.appendChild(lineElement);
+				logsContentElement.insertBefore(lineElement, logsContentElement.querySelector("." + LOGS_VERBOSE_CLASSNAME));
 				lineElement.setAttribute("data-id", id);
 				const textElement = document.createElement("div");
 				textElement.classList.add(LOGS_LINE_TEXT_ELEMENT_CLASSNAME);

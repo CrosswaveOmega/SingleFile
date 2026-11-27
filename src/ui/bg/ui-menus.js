@@ -29,7 +29,7 @@ import * as tabsData from "./../../core/bg/tabs-data.js";
 
 import { refreshAutoSaveTabs } from "./../../core/bg/autosave-util.js";
 import * as button from "./ui-button.js";
-import { ACTIONS, CONTEXTS, getDefaultLayout } from "./../common/menu-layout.js";
+import { ACTIONS, getDefaultLayout } from "./../common/menu-layout.js";
 
 const menus = browser.menus;
 const BROWSER_MENUS_API_SUPPORTED = config.BROWSER_MENUS_API_SUPPORTED;
@@ -43,7 +43,8 @@ const SURFACE_CONTEXTS = {
 	button: ["browser_action"],
 	tab: ["tab"]
 };
-const EDITOR_HIDDEN_ACTIONS = ["edit-and-save-page", "save-selected-links", "save-selection", "edit-and-save-selection", "save-frame", "auto-save", "domain-rule", "add-tab-to-archive"];
+const CURRENT_PAGE_ONLY_ACTIONS = ["save-page"];
+const EDITOR_HIDDEN_ACTIONS =["edit-and-save-page", "save-selected-links", "save-selection", "edit-and-save-selection", "save-frame", "auto-save", "domain-rule", "add-tab-to-archive"];
 const AUTO_SAVE_MODES = [
 	{ mode: "disabled", labelKey: "menuAutoSaveDisabled" },
 	{ mode: "tab", labelKey: "menuAutoSaveTab" },
@@ -150,6 +151,11 @@ function isActionSupported(action) {
 }
 
 function isRenderable(surface, entry, state) {
+	// Local modification: only "save current page" is shown in menus.
+	// The other actions remain in the code and can be re-enabled by editing CURRENT_PAGE_ONLY_ACTIONS.
+	if (!CURRENT_PAGE_ONLY_ACTIONS.includes(entry.action)) {
+		return false;
+	}
 	const definition = ACTIONS[entry.action];
 	if (!definition || (definition.surfaces && !definition.surfaces.includes(surface)) || !isActionSupported(entry.action) || !getContexts(surface, entry).length) {
 		return false;
@@ -258,9 +264,10 @@ function registerItem(id, item) {
 	menuItems.set(id, item);
 }
 
-function getContexts(surface, entry) {
+function getContexts(surface) {
 	if (surface == "page") {
-		const contexts = entry.contexts || ACTIONS[entry.action].contexts || CONTEXTS;
+		// Local modification: "page" context only, so the menu never saves a link, frame or selection.
+		const contexts = ["page"];
 		return contexts.flatMap(context => PAGE_CONTEXTS[context] || []);
 	}
 	return SURFACE_CONTEXTS[surface] || [];

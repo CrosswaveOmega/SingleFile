@@ -51,16 +51,7 @@ const ARCHIVE_SAVE_OPTION_NAMES = [
 	"confirmFilename",
 	"openSavedPage",
 	"saveToClipboard",
-	"saveToGDrive",
-	"saveToDropbox",
-	"saveWithWebDAV",
-	"saveWithMCP",
-	"saveToGitHub",
-	"saveWithCompanion",
-	"saveToRestFormApi",
-	"saveToS3",
 	"sharePage",
-	"addProof",
 	"archiveDedupPages",
 	"archiveTableOfContents",
 	"archiveMarkUnarchivedLinks",
@@ -74,16 +65,7 @@ const ARCHIVE_PAGE_OPTIONS = {
 	autoOpenEditor: false,
 	openSavedPage: false,
 	saveToClipboard: false,
-	saveToGDrive: false,
-	saveToDropbox: false,
-	saveWithWebDAV: false,
-	saveWithMCP: false,
-	saveToGitHub: false,
-	saveWithCompanion: false,
-	saveToRestFormApi: false,
-	saveToS3: false,
 	sharePage: false,
-	addProof: false,
 	insertEmbeddedImage: false,
 	insertEmbeddedScreenshotImage: false,
 	autoClose: false,
@@ -106,7 +88,6 @@ export {
 	addUrlsToArchive,
 	addArchivePage,
 	setArchiveEndCallback,
-	captureTab,
 	saveUrls,
 	saveSelectedLinks,
 	cancelTask,
@@ -370,66 +351,6 @@ async function saveTabs(tabs, options = {}, archive) {
 	}
 	addedTasks.forEach(addTask);
 	runTasks();
-}
-
-async function captureTab(tab, options = {}) {
-	const tabId = tab.id;
-	const tabOptions = await config.getOptions(tab.url);
-	if (tabOptions.profileName == config.DISABLED_PROFILE_NAME) {
-		throw new Error("SingleFile is disabled for this URL");
-	}
-	Object.assign(tabOptions, options, {
-		silent: true,
-		logsEnabled: false,
-		progressBarEnabled: false,
-		confirmFilename: false,
-		confirmInfobarContent: false,
-		openEditor: false,
-		autoOpenEditor: false,
-		openSavedPage: false,
-		backgroundSave: false,
-		saveToClipboard: false,
-		saveToGDrive: false,
-		saveToDropbox: false,
-		saveWithWebDAV: false,
-		saveWithMCP: false,
-		saveToGitHub: false,
-		saveWithCompanion: false,
-		saveToRestFormApi: false,
-		saveToS3: false,
-		sharePage: false,
-		tabId,
-		tabIndex: tab.index,
-		extensionScriptFiles
-	});
-	await initMaxParallelWorkers();
-	let scriptsInjected;
-	try {
-		scriptsInjected = await injectScript(tabId, tabOptions);
-		// eslint-disable-next-line no-unused-vars
-	} catch (error) {
-		// ignored
-	}
-	if (scriptsInjected || editor.isEditor(tab)) {
-		return new Promise((resolve, reject) => {
-			const taskInfo = addTask({
-				status: TASK_PENDING_STATE,
-				tab: {
-					id: tab.id,
-					index: tab.index,
-					url: tab.url,
-					title: tab.title
-				},
-				options: tabOptions,
-				method: "content.capture",
-				resolve,
-				reject
-			});
-			taskInfo.cancel = () => reject(new Error("SingleFile capture was cancelled"));
-			runTasks();
-		});
-	}
-	throw new Error("Cannot access the tab contents");
 }
 
 function addTask(info) {

@@ -1,4 +1,8 @@
-# SingleFile
+# SingleFile - Modification.
+
+This is a modification of singlefile for my own specialized, stripping down the version so that is just saves single HTML files while ensuring that any found metadata is at the top of each html file for record keeping.
+
+It *Just* saves pages as single html files to the downloads directory.  It doesn't talk with an MCP or save to google drive.  
 
 [SingleFile](https://www.getsinglefile.com) helps you to save a complete web page into a single HTML
 file. SingleFile is a Web Extension (and a CLI tool) compatible with Chrome, Firefox

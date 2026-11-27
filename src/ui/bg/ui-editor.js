@@ -21,7 +21,7 @@
  *   Source.
  */
 
-/* global browser, document, matchMedia, addEventListener, navigator, prompt, URL, MouseEvent, Blob, setInterval, DOMParser, fetch, TextDecoder, singlefile, location, history */
+/* global browser, document, matchMedia, addEventListener, navigator, prompt, URL, MouseEvent, Blob, setInterval, DOMParser, fetch, TextDecoder, location, history */
 
 import * as download from "../../core/common/download.js";
 import { onError } from "./../common/common-content-ui.js";
@@ -377,9 +377,6 @@ addEventListener("message", async event => {
 					tabData.options.backgroundSave = false;
 					tabData.options.foregroundSave = true;
 				}
-				if (tabData.options.addProof) {
-					pageData.hash = await singlefile.helper.digest("SHA-256", message.content);
-				}
 				tabData.options.url = message.url;
 				await download.downloadPage(pageData, tabData.options);
 			} else {
@@ -390,9 +387,6 @@ addEventListener("message", async event => {
 					title: message.title,
 					url: message.url
 				};
-				if (tabData.options.addProof) {
-					pageData.hash = await singlefile.helper.digest("SHA-256", message.content);
-				}
 				tabData.options.compressContent = false;
 				tabData.options.url = message.url;
 				await download.downloadPage(pageData, tabData.options);
@@ -801,7 +795,7 @@ function enableCutOuterPage() {
 
 function savePage() {
 	const options = tabData.options;
-	const saveWithDestination = Boolean(options.saveToClipboard || options.saveToGDrive || options.saveToGitHub || options.saveWithCompanion || options.saveWithWebDAV || options.saveWithMCP || options.saveToDropbox || options.saveToRestFormApi || options.saveToS3);
+	const saveWithDestination = Boolean(options.saveToClipboard);
 	editorElement.contentWindow.postMessage(JSON.stringify({
 		method: "getContent",
 		compressHTML: tabData.options.compressHTML,

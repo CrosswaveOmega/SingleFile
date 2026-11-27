@@ -1,0 +1,1327 @@
+/*
+ * Copyright 2010-2022 Gildas Lormeau
+ * contact : gildas.lormeau <at> gmail.com
+ *
+ * This file is part of SingleFile.
+ *
+ *   The code in this file is free software: you can redistribute it and/or
+ *   modify it under the terms of the GNU Affero General Public License
+ *   (GNU AGPL) as published by the Free Software Foundation, either version 3
+ *   of the License, or (at your option) any later version.
+ *
+ *   The code in this file is distributed in the hope that it will be useful,
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU Affero
+ *   General Public License for more details.
+ *
+ *   As additional permission under GNU AGPL version 3 section 7, you may
+ *   distribute UNMODIFIED VERSIONS OF THIS file without the copy of the GNU
+ *   AGPL normally required by section 4, provided you include this license
+ *   notice and a URL through which recipients can access the Corresponding
+ *   Source.
+ */
+
+import {
+	normalizeFontFamily,
+	getFontWeight,
+	getFontStretch,
+	getStylesheetsInCascadeOrder,
+	getDataURI
+} from "./../helper.js";
+import { serialize as serializeSrcset } from "./../../vendor/html-srcset-parser.js";
+import { getNestedChildren } from "./../../modules/css-nested-rules.js";
+import { decodeName } from "./../../modules/css-identifier.js";
+
+const DATA_URI_PREFIX = "data:";
+const ABOUT_BLANK_URI = "about:blank";
+const REGEXP_URL_HASH = /(#.+?)$/;
+const BLOB_URI_PREFIX = "blob:";
+const HTTP_URI_PREFIX = /^https?:\/\//;
+const FILE_URI_PREFIX = /^file:\/\//;
+const EXTENSION_URI_PREFIX = /^(chrome|moz|safari-web)-extension:\/\//;
+const EMPTY_URL = /^https?:\/\/+\s*$/;
+const NOT_EMPTY_URL = /^(https?:\/\/|file:\/\/|blob:|(chrome|moz|safari-web)-extension:\/\/).+/;
+const REFERRER_POLICY_ELEMENTS = ["IMG", "LINK", "SCRIPT"];
+const UTF8_CHARSET = "utf-8";
+const REGEXP_URL_FUNCTION = /(url|local|-sf-url-original)\(.*?\)\s*(,|$)/g;
+const REGEXP_URL_SIMPLE_QUOTES_FN = /url\s*\(\s*'(.*?)'\s*\)/i;
+const REGEXP_URL_DOUBLE_QUOTES_FN = /url\s*\(\s*"(.*?)"\s*\)/i;
+const REGEXP_URL_NO_QUOTES_FN = /url\s*\(\s*(.*?)\s*\)/i;
+const REGEXP_SIMPLE_QUOTES_STRING = /^'(.*?)'$/;
+const REGEXP_DOUBLE_QUOTES_STRING = /^"(.*?)"$/;
+const REGEXP_URL_FUNCTION_WOFF = /^url\(\s*["']?data:font\/(woff2?)/;
+const REGEXP_URL_FUNCTION_WOFF_ALT = /^url\(\s*["']?data:application\/x-font-(woff)/;
+const REGEXP_FONT_FORMAT = /\.([^.?#]+)((\?|#).*?)?$/;
+const REGEXP_FONT_FORMAT_VALUE = /format\(\s*([^)]*?)\s*\)/;
+const REGEXP_FONT_TECH_VALUE = /tech\(\s*([^)]*?)\s*\)/;
+const REGEXP_FONT_FORMAT_SUPPORTS = /^(\S+)\s+supports\s+(.+)$/;
+const REGEXP_FONT_SRC = /(.*?)\s*,?$/;
+const MEDIA_ALL = "all";
+const Blob = globalThis.Blob;
+const atob = globalThis.atob;
+const TextDecoder = globalThis.TextDecoder;
+const Uint8Array = globalThis.Uint8Array;
+const Image = globalThis.Image;
+const OffscreenCanvas = globalThis.OffscreenCanvas;
+const DEFAULT_IMAGE_QUALITY = 0.8;
+const UNLINKED_IMAGE_TAG_NAMES = ["OBJECT", "EMBED"];
+const LINKED_IMAGES_CSP_SOURCES = " http: https:";
+const BASE64_DATA_URI_MARKER = ";base64,";
+const PNG_CONTENT_TYPE = "image/png";
+const JPEG_CONTENT_TYPE = "image/jpeg";
+const WEBP_CONTENT_TYPE = "image/webp";
+const PNG_SIGNATURE_LENGTH = 8;
+const PNG_CHUNK_HEADER_LENGTH = 8;
+const PNG_CHUNK_CRC_LENGTH = 4;
+const PNG_ANIMATION_CHUNK_TYPE = "acTL";
+const PNG_IMAGE_DATA_CHUNK_TYPE = "IDAT";
+const WEBP_FIRST_CHUNK_OFFSET = 12;
+const WEBP_EXTENDED_CHUNK_TYPE = "VP8X";
+const WEBP_FLAGS_OFFSET = 20;
+const WEBP_ANIMATION_FLAG = 2;
+const WEBP_HEADER_BASE64_LENGTH = 28;
+const SVG_NAMESPACE = "http://www.w3.org/2000/svg";
+const XMLNS_NAMESPACE = "http://www.w3.org/2000/xmlns/";
+const SVG_ROOT_ID_PREFIX = "sf-svg-";
+const CSS_ESCAPE_CHARACTER = "\\";
+const CSS_COMMENT_END = "*/";
+const CSS_URL_END = ")";
+const CSS_COMMENT_MIN_LENGTH = 4;
+const CSS_BLOCK_END = "}";
+const CSS_STATEMENT_END = ";";
+const CSS_EMPTY_BLOCK = "{}";
+const CSS_UNMATCHED_BLOCK_END = "]";
+
+let util, cssTree;
+
+export {
+	getProcessorHelperCommonClass,
+	getUpdatedResourceContent,
+	normalizeURL,
+	matchCharsetEquals,
+	getCharset,
+	getUrlFunctions,
+	getImportFunctions,
+	closeStylesheetContent,
+	isDataURL,
+	replaceOriginalURLs,
+	testIgnoredPath,
+	testValidPath,
+	testValidURL,
+	parseStylesheet,
+	getLinkedImageURL,
+	isLinkedImageURL,
+	getLinkedImagesCSPSources,
+	resizeImage,
+	toDataURI,
+	getReferrerPolicy,
+	getStylesheetReferrer,
+	getURLHash,
+	getSVGFragmentContent,
+	getSVGFragmentDataURI
+};
+
+function getProcessorHelperCommonClass(utilInstance, cssTreeInstance) {
+	util = utilInstance;
+	cssTree = cssTreeInstance;
+	return ProcessorHelperCommon;
+}
+
+class ProcessorHelperCommon {
+	async processPageResources(doc, baseURI, options, resources, styles, batchRequest) {
+		const displayedSrcsetElements = options.removeAlternativeImages && !options.blockImages ? keepDisplayedSrcsets(doc, baseURI, options) : new Set();
+		const processAttributeArgs = [
+			["link[href][rel*=\"icon\"]", "href", true],
+			["object[type=\"image/svg+xml\"], object[type=\"image/svg-xml\"], object[data*=\".svg\"]", "data"],
+			["img[src], input[src][type=image]", "src", false, true],
+			["embed[src*=\".svg\"]", "src"],
+			["video[poster]", "poster"],
+			["*[background]", "background"],
+			["image, feImage", "xlink:href"],
+			["image, feImage", "href"]
+		];
+		let resourcePromises = processAttributeArgs.map(([selector, attributeName, removeElementIfMissing, processDuplicates]) =>
+			this.processAttribute(doc, doc.querySelectorAll(selector), attributeName, baseURI, options, "image", resources, removeElementIfMissing, batchRequest, styles, processDuplicates)
+		);
+		resourcePromises = resourcePromises.concat([
+			this.processXLinks(doc.querySelectorAll("use"), doc, baseURI, options, batchRequest, "xlink:href"),
+			this.processXLinks(doc.querySelectorAll("use"), doc, baseURI, options, batchRequest, "href"),
+			this.processSrcset(doc.querySelectorAll("img[srcset], source[srcset]"), baseURI, options, resources, batchRequest, displayedSrcsetElements)
+		]);
+		resourcePromises.push(this.processAttribute(doc, doc.querySelectorAll("object[data*=\".pdf\"]"), "data", baseURI, options, null, resources, false, batchRequest, styles));
+		resourcePromises.push(this.processAttribute(doc, doc.querySelectorAll("embed[src*=\".pdf\"]"), "src", baseURI, options, null, resources, false, batchRequest, styles));
+		resourcePromises.push(this.processAttribute(doc, doc.querySelectorAll("audio[src], audio > source[src]"), "src", baseURI, options, "audio", resources, false, batchRequest, styles));
+		resourcePromises.push(this.processAttribute(doc, doc.querySelectorAll("video[src], video > source[src]"), "src", baseURI, options, "video", resources, false, batchRequest, styles));
+		resourcePromises.push(this.processAttribute(doc, doc.querySelectorAll("audio track[src], video track[src]"), "src", baseURI, options, null, resources, false, batchRequest, styles));
+		resourcePromises.push(this.processAttribute(doc, doc.querySelectorAll("model[src], model > source[src]"), "src", baseURI, options, "model", resources, false, batchRequest, styles));
+		resourcePromises.push(this.processAttribute(doc, doc.querySelectorAll("model[environmentmap]"), "environmentmap", baseURI, options, "model", resources, false, batchRequest, styles));
+		await Promise.all(resourcePromises);
+		displayedSrcsetElements.forEach(imgElement => {
+			const src = imgElement.getAttribute("src");
+			const srcset = imgElement.getAttribute("srcset");
+			if (src && srcset && srcset.startsWith(src + " ")) {
+				imgElement.removeAttribute("src");
+			}
+		});
+		if (options.saveFavicon) {
+			this.processShortcutIcons(doc);
+		}
+	}
+
+	async processXLinks(resourceElements, doc, baseURI, options, batchRequest, attributeName) {
+		await Promise.all(Array.from(resourceElements).map(async resourceElement => {
+			let originalResourceURL = resourceElement.getAttribute(attributeName);
+			if (originalResourceURL == null) {
+				attributeName = "href";
+				originalResourceURL = resourceElement.getAttribute(attributeName);
+			}
+			if (options.saveOriginalURLs && !isDataURL(originalResourceURL)) {
+				resourceElement.setAttribute("data-sf-original-href", originalResourceURL);
+			}
+			let resourceURL = normalizeURL(originalResourceURL);
+			if (testValidPath(resourceURL) && !testIgnoredPath(resourceURL)) {
+				resourceElement.setAttribute(attributeName, util.EMPTY_RESOURCE);
+				if (!options.blockImages) {
+					try {
+						resourceURL = util.resolveURL(resourceURL, baseURI);
+						// eslint-disable-next-line no-unused-vars
+					} catch (error) {
+						// ignored
+					}
+					if (testValidURL(resourceURL)) {
+						const hashMatch = originalResourceURL.match(REGEXP_URL_HASH);
+						if (originalResourceURL.startsWith(baseURI + "#")) {
+							resourceElement.setAttribute(attributeName, hashMatch[0]);
+						} else {
+							const response = await batchRequest.addURL(resourceURL, { expectedType: "image" });
+							const svgDoc = util.parseSVGContent(response.content);
+							if (hashMatch && hashMatch[0]) {
+								const fragmentElement = getFragmentElement(svgDoc, hashMatch[0]);
+								if (fragmentElement) {
+									resourceElement.setAttribute(attributeName, hashMatch[0]);
+									insertReferencedElement(doc, resourceElement, fragmentElement);
+								}
+							} else {
+								const rootElement = svgDoc.documentElement;
+								if (rootElement && rootElement.localName == "svg") {
+									const id = getUnusedId(doc, svgDoc);
+									rootElement.setAttribute("id", id);
+									resourceElement.setAttribute(attributeName, "#" + id);
+									insertReferencedElement(doc, resourceElement, rootElement);
+								}
+							}
+						}
+					}
+				}
+			} else if (resourceURL == options.url) {
+				resourceElement.setAttribute(attributeName, originalResourceURL.substring(resourceURL.length));
+			}
+		}));
+	}
+
+	async processStylesheet(cssRules, baseURI, options, resources, batchRequest, fontFaceInvalid = false) {
+		const promises = [];
+		const removedRules = [];
+		const processorHelper = this;
+		for (let cssRule = cssRules.head; cssRule; cssRule = cssRule.next) {
+			const ruleData = cssRule.data;
+			if (ruleData.type == "Atrule" && ruleData.name == "charset") {
+				removedRules.push(cssRule);
+			} else if (ruleData.block && ruleData.block.children) {
+				if (ruleData.type == "Atrule" && decodeName(ruleData.name) == "font-face") {
+					if (fontFaceInvalid) {
+						removedRules.push(cssRule);
+					} else {
+						promises.push(processFontFaceRule(ruleData));
+					}
+				} else if (ruleData.type == "Rule") {
+					removeFontFaceRules(ruleData.block.children);
+					promises.push(processorHelper.processStyle(ruleData, options, resources, batchRequest));
+				} else if (ruleData.type == "Atrule" && getNestedChildren(ruleData)) {
+					promises.push(processorHelper.processStylesheet(ruleData.block.children, baseURI, options, resources, batchRequest, fontFaceInvalid || decodeName(ruleData.name) == "scope"));
+				} else {
+					promises.push(processorHelper.processStyle(ruleData, options, resources, batchRequest));
+				}
+			} else if (ruleData.type == "Declaration") {
+				promises.push(processorHelper.processStyle(ruleData, options, resources, batchRequest));
+			}
+		}
+		removedRules.forEach(cssRule => cssRules.remove(cssRule));
+		await Promise.all(promises);
+
+		async function processFontFaceRule(ruleData) {
+			const urls = getUrlFunctions(ruleData);
+			await Promise.all(urls.map(async urlNode => {
+				const originalResourceURL = urlNode.value;
+				if (!options.blockFonts) {
+					const resourceURL = normalizeURL(originalResourceURL);
+					if (!testIgnoredPath(resourceURL) && testValidURL(resourceURL)) {
+						await processorHelper.processFont(resourceURL, urlNode, originalResourceURL, baseURI, options, resources, batchRequest);
+					}
+				} else {
+					urlNode.value = util.EMPTY_RESOURCE;
+				}
+			}));
+		}
+	}
+
+	async processSrcset(resourceElements, baseURI, options, resources, batchRequest, displayedSrcsetElements = new Set()) {
+		await Promise.all(Array.from(resourceElements).map(async resourceElement => {
+			const originSrcset = resourceElement.getAttribute("srcset");
+			const srcset = util.parseSrcset(originSrcset);
+			if (options.saveOriginalURLs && !isDataURL(originSrcset)) {
+				resourceElement.setAttribute("data-sf-original-srcset", originSrcset);
+			}
+			if (options.blockImages && options.linkBlockedImages) {
+				const newSrcset = srcset
+					.map(srcsetValue => Object.assign({}, srcsetValue, { url: getLinkedImageURL(resourceElement, normalizeURL(srcsetValue.url), baseURI, options) }))
+					.filter(srcsetValue => srcsetValue.url)
+					.map(srcsetValue => serializeSrcset([srcsetValue]))
+					.join(", ");
+				if (newSrcset) {
+					resourceElement.setAttribute("srcset", newSrcset);
+				} else {
+					resourceElement.removeAttribute("srcset");
+					resourceElement.removeAttribute("sizes");
+				}
+			} else if (!options.blockImages && (!options.removeAlternativeImages || displayedSrcsetElements.has(resourceElement))) {
+				const srcsetValues = await Promise.all(srcset.map(async srcsetValue => {
+					let resourceURL = normalizeURL(srcsetValue.url);
+					if (!testIgnoredPath(resourceURL)) {
+						if (testValidPath(resourceURL)) {
+							try {
+								resourceURL = util.resolveURL(resourceURL, baseURI);
+								// eslint-disable-next-line no-unused-vars
+							} catch (error) {
+								// ignored
+							}
+							if (testValidURL(resourceURL)) {
+								return this.processImageSrcset(resourceURL, srcsetValue, resources, batchRequest, resourceElement);
+							} else {
+								return "";
+							}
+						} else {
+							return "";
+						}
+					} else {
+						return serializeSrcset([Object.assign({}, srcsetValue, { url: resourceURL })]);
+					}
+				}));
+				const newSrcset = srcsetValues.filter(srcsetValue => srcsetValue).join(", ");
+				if (newSrcset) {
+					resourceElement.setAttribute("srcset", newSrcset);
+				} else {
+					resourceElement.removeAttribute("srcset");
+					resourceElement.removeAttribute("sizes");
+				}
+			} else {
+				resourceElement.removeAttribute("srcset");
+				resourceElement.removeAttribute("sizes");
+			}
+		}));
+	}
+
+	setAttributeEmpty(resourceElement, attributeName, expectedType) {
+		if (expectedType == "video" || expectedType == "audio") {
+			resourceElement.removeAttribute(attributeName);
+		} else {
+			resourceElement.setAttribute(attributeName, util.EMPTY_RESOURCE);
+		}
+	}
+
+	async resizeCanvasImages(doc, canvases, options) {
+		if (canvases && options.imageReductionFactor > 1) {
+			await Promise.all(canvases.map(async canvasData => {
+				if (canvasData && canvasData.dataURI) {
+					canvasData.dataURI = await resizeImage(doc, canvasData.dataURI, options);
+				}
+			}));
+		}
+	}
+
+	setBackgroundImage(element, url, style) {
+		element.style.setProperty("background-blend-mode", "normal", "important");
+		element.style.setProperty("background-clip", "content-box", "important");
+		element.style.setProperty("background-position", style && style["background-position"] ? style["background-position"] : "center", "important");
+		element.style.setProperty("background-color", style && style["background-color"] ? style["background-color"] : "transparent", "important");
+		element.style.setProperty("background-image", url, "important");
+		element.style.setProperty("background-size", style && style["background-size"] ? style["background-size"] : "100% 100%", "important");
+		element.style.setProperty("background-origin", "content-box", "important");
+		element.style.setProperty("background-repeat", "no-repeat", "important");
+		element.style.setProperty("background-attachment", "scroll", "important");
+	}
+
+	async getStylesheetContent(resourceURL, options, stylesheetReferrer = {}) {
+		const content = await util.getContent(resourceURL, {
+			inline: !options.compressContent,
+			maxResourceSize: options.maxResourceSize,
+			maxResourceSizeEnabled: options.maxResourceSizeEnabled,
+			validateTextContentType: true,
+			frameId: options.frameId,
+			charset: options.charset,
+			resourceReferrer: options.resourceReferrer,
+			stylesheetURL: stylesheetReferrer.stylesheetURL,
+			stylesheetReferrerPolicy: stylesheetReferrer.stylesheetReferrerPolicy,
+			baseURI: options.baseURI,
+			blockMixedContent: options.blockMixedContent,
+			expectedType: "stylesheet",
+			acceptHeaders: options.acceptHeaders,
+			networkTimeout: options.networkTimeout,
+			manifestEntries: options.manifestEntries
+		});
+		if (!(matchCharsetEquals(content.data, content.charset) || matchCharsetEquals(content.data, options.charset))) {
+			options = Object.assign({}, options, { charset: getCharset(content.data) });
+			return util.getContent(resourceURL, {
+				inline: !options.compressContent,
+				maxResourceSize: options.maxResourceSize,
+				maxResourceSizeEnabled: options.maxResourceSizeEnabled,
+				validateTextContentType: true,
+				frameId: options.frameId,
+				charset: options.charset,
+				resourceReferrer: options.resourceReferrer,
+				stylesheetURL: stylesheetReferrer.stylesheetURL,
+				stylesheetReferrerPolicy: stylesheetReferrer.stylesheetReferrerPolicy,
+				baseURI: options.baseURI,
+				blockMixedContent: options.blockMixedContent,
+				expectedType: "stylesheet",
+				acceptHeaders: options.acceptHeaders,
+				networkTimeout: options.networkTimeout
+			});
+		} else {
+			return content;
+		}
+	}
+
+	getLiveStylesheetContent(element, options) {
+		const linkIndex = element.getAttribute(util.LINK_STYLESHEET_ATTRIBUTE_NAME);
+		if (options.linkStylesheets && linkIndex !== null) {
+			const liveElement = options.linkStylesheets[Number(linkIndex)];
+			if (liveElement && liveElement.href == element.href) {
+				try {
+					const cssRules = liveElement.sheet && liveElement.sheet.cssRules;
+					if (cssRules && cssRules.length) {
+						return Array.from(cssRules).map(cssRule => cssRule.cssText).join("\n");
+					}
+					// eslint-disable-next-line no-unused-vars
+				} catch (error) {
+					// ignored
+				}
+			}
+		}
+	}
+
+	processShortcutIcons(doc) {
+		let shortcutIcon = findShortcutIcon(Array.from(doc.querySelectorAll("link[href][rel=\"shortcut icon\"]")));
+		if (!shortcutIcon) {
+			shortcutIcon = findShortcutIcon(Array.from(doc.querySelectorAll("link[href][rel=\"icon\"]")));
+		}
+		if (!shortcutIcon) {
+			shortcutIcon = findShortcutIcon(Array.from(doc.querySelectorAll("link[href][rel*=\"icon\"]")));
+			if (shortcutIcon) {
+				shortcutIcon.rel = "shortcut icon";
+			}
+		}
+		if (shortcutIcon) {
+			doc.querySelectorAll("link[href][rel*=\"icon\"]").forEach(linkElement => {
+				if (linkElement != shortcutIcon) {
+					linkElement.remove();
+				}
+			});
+		}
+	}
+
+	replacePseudoClassDefined(stylesheet) {
+		cssTree.walk(stylesheet, {
+			enter: function (node, item, list) {
+				if (node.type == "PseudoClassSelector" && node.name == "defined") {
+					if (item.prev == null || item.prev.data.type == "Combinator" || item.prev.data.type == "WhiteSpace") {
+						list.replace(item, cssTree.parse("*", { context: "selector" }).children.head);
+					} else {
+						list.remove(item);
+					}
+				}
+			}
+		});
+	}
+
+	resolveStylesheetURLs(stylesheet, baseURI, workStylesheet, stylesheetReferrer, stylesheetReferrers) {
+		recoverFontFaceSources(stylesheet);
+		const urls = getUrlFunctions(stylesheet);
+		urls.map(urlNode => {
+			const originalResourceURL = urlNode.value;
+			let resourceURL = normalizeURL(originalResourceURL);
+			if (!testIgnoredPath(resourceURL)) {
+				workStylesheet.textContent = "tmp { content:\"" + resourceURL + "\"}";
+				if (workStylesheet.sheet && workStylesheet.sheet.cssRules) {
+					resourceURL = util.removeQuotes(workStylesheet.sheet.cssRules[0].style.getPropertyValue("content"));
+				}
+				if (!testIgnoredPath(resourceURL)) {
+					if (!resourceURL || testValidPath(resourceURL)) {
+						let resolvedURL;
+						if (!originalResourceURL.startsWith("#")) {
+							try {
+								resolvedURL = util.resolveURL(resourceURL, baseURI);
+								// eslint-disable-next-line no-unused-vars
+							} catch (error) {
+								// ignored
+							}
+						}
+						if (testValidURL(resolvedURL)) {
+							urlNode.value = resolvedURL + getURLHash(originalResourceURL);
+							if (stylesheetReferrer && stylesheetReferrers && !stylesheetReferrers.has(normalizeURL(resolvedURL))) {
+								stylesheetReferrers.set(normalizeURL(resolvedURL), stylesheetReferrer);
+							}
+						}
+					} else {
+						urlNode.value = util.EMPTY_RESOURCE;
+					}
+				}
+			}
+		});
+	}
+
+	async removeAlternativeFonts(doc, stylesheets, fonts, fontTests) {
+		const fontsDetails = this.createFontsDetailsInfo();
+		// Share parsing across sheets, but release embedded payloads when this pass finishes.
+		const sourceLists = new Map();
+		const stats = { rules: { processed: 0, discarded: 0 }, fonts: { processed: 0, discarded: 0 } };
+		const ruleScopes = new Map();
+		getStylesheetsInCascadeOrder(stylesheets).forEach(({ stylesheetInfo, index: sheetIndex }) => {
+			if (stylesheetInfo.stylesheet) {
+				if (stylesheetInfo.scope) {
+					cssTree.walk(stylesheetInfo.stylesheet, { visit: "Atrule", enter: node => ruleScopes.set(node, stylesheetInfo.scope) });
+				}
+				const cssRules = stylesheetInfo.stylesheet.children;
+				if (cssRules) {
+					stats.rules.processed += cssRules.size;
+					stats.rules.discarded += cssRules.size;
+					if (stylesheetInfo.mediaText && stylesheetInfo.mediaText != MEDIA_ALL) {
+						const mediaFontsDetails = this.createFontsDetailsInfo();
+						fontsDetails.medias.set("media-" + sheetIndex + "-" + stylesheetInfo.mediaText, mediaFontsDetails);
+						this.getFontsDetails(doc, cssRules, sheetIndex, mediaFontsDetails, sourceLists);
+					} else {
+						this.getFontsDetails(doc, cssRules, sheetIndex, fontsDetails, sourceLists);
+					}
+				}
+			}
+		});
+		processFontDetails(fontsDetails, fonts);
+		this.markRepeatedFontFaceRules(fontsDetails, ruleScopes, new Map());
+		await Promise.all([...stylesheets].map(async ([, stylesheetInfo], sheetIndex) => {
+			if (stylesheetInfo.stylesheet) {
+				const cssRules = stylesheetInfo.stylesheet.children;
+				const media = stylesheetInfo.mediaText;
+				if (cssRules) {
+					if (media && media != MEDIA_ALL) {
+						await this.processFontFaceRules(cssRules, sheetIndex, fontsDetails.medias.get("media-" + sheetIndex + "-" + media), fonts, fontTests, stats);
+					} else {
+						await this.processFontFaceRules(cssRules, sheetIndex, fontsDetails, fonts, fontTests, stats);
+					}
+					stats.rules.discarded -= cssRules.size;
+				}
+			}
+		}));
+		return stats;
+	}
+
+	markRepeatedFontFaceRules(fontsDetails, ruleScopes, scopeIds) {
+		const lastRules = new Map();
+		fontsDetails.fonts.forEach((fontInfo, ruleData) => {
+			const scope = ruleScopes.get(ruleData);
+			if (scope && !scopeIds.has(scope)) {
+				scopeIds.set(scope, scopeIds.size + 1);
+			}
+			// Keep large source strings out of compound keys without weakening exact-source equality.
+			const ruleKey = (scope ? scopeIds.get(scope) : 0) + " " + this.getFontKey(ruleData);
+			let sourceRules = lastRules.get(ruleKey);
+			if (!sourceRules) {
+				sourceRules = new Map();
+				lastRules.set(ruleKey, sourceRules);
+			}
+			// Preserve the old concatenated key's coercion, including an absent src.
+			const sourceKey = String(this.getPropertyValue(ruleData, "src"));
+			const previousRuleData = sourceRules.get(sourceKey);
+			if (previousRuleData) {
+				fontsDetails.repeatedFonts.add(previousRuleData);
+			}
+			sourceRules.set(sourceKey, ruleData);
+		});
+		fontsDetails.medias.forEach(mediaFontsDetails => this.markRepeatedFontFaceRules(mediaFontsDetails, ruleScopes, scopeIds));
+		fontsDetails.supports.forEach(supportsFontsDetails => this.markRepeatedFontFaceRules(supportsFontsDetails, ruleScopes, scopeIds));
+		fontsDetails.layers.forEach(layerFontsDetails => this.markRepeatedFontFaceRules(layerFontsDetails, ruleScopes, scopeIds));
+	}
+
+	async processFontFaceRules(cssRules, sheetIndex, fontsDetails, fonts, fontTests, stats) {
+		const removedRules = [];
+		let mediaIndex = 0, supportsIndex = 0, layerIndex = 0;
+		for (let cssRule = cssRules.head; cssRule; cssRule = cssRule.next) {
+			const ruleData = cssRule.data;
+			if (ruleData.type == "Atrule" && ruleData.name == "media" && ruleData.block && ruleData.block.children && ruleData.prelude) {
+				const mediaText = cssTree.generate(ruleData.prelude);
+				await this.processFontFaceRules(ruleData.block.children, sheetIndex, fontsDetails.medias.get("media-" + sheetIndex + "-" + mediaIndex + "-" + mediaText), fonts, fontTests, stats);
+				mediaIndex++;
+			} else if (ruleData.type == "Atrule" && ruleData.name == "supports" && ruleData.block && ruleData.block.children && ruleData.prelude) {
+				const supportsText = cssTree.generate(ruleData.prelude);
+				await this.processFontFaceRules(ruleData.block.children, sheetIndex, fontsDetails.supports.get("supports-" + sheetIndex + "-" + supportsIndex + "-" + supportsText), fonts, fontTests, stats);
+				supportsIndex++;
+			} else if (ruleData.type == "Atrule" && ruleData.name == "layer" && ruleData.block && ruleData.block.children && ruleData.prelude) {
+				const layerText = cssTree.generate(ruleData.prelude);
+				await this.processFontFaceRules(ruleData.block.children, sheetIndex, fontsDetails.layers.get("layer-" + sheetIndex + "-" + layerIndex + "-" + layerText), fonts, fontTests, stats);
+				layerIndex++;
+			} else if (ruleData.type == "Atrule" && ruleData.name == "font-face") {
+				const fontInfo = fontsDetails.fonts.get(ruleData);
+				if (fontInfo) {
+					if (fontsDetails.repeatedFonts.has(ruleData)) {
+						removedRules.push(cssRule);
+					} else {
+						const keptRule = await this.processFontFaceRule(ruleData, fontInfo, fonts, fontTests, stats);
+						if (!keptRule) {
+							removedRules.push(cssRule);
+						}
+					}
+				} else {
+					removedRules.push(cssRule);
+				}
+			}
+		}
+		removedRules.forEach(cssRule => cssRules.remove(cssRule));
+	}
+
+	groupDuplicateFonts() {
+	}
+
+	groupDuplicateImages() {
+	}
+
+	getFontsDetails(doc, cssRules, sheetIndex, mediaFontsDetails, sourceLists = new Map()) {
+		let mediaIndex = 0, supportsIndex = 0, layerIndex = 0;
+		cssRules.forEach(ruleData => {
+			if (ruleData.type == "Atrule" && ruleData.name == "media" && ruleData.block && ruleData.block.children && ruleData.prelude) {
+				const mediaText = cssTree.generate(ruleData.prelude);
+				const fontsDetails = this.createFontsDetailsInfo();
+				mediaFontsDetails.medias.set("media-" + sheetIndex + "-" + mediaIndex + "-" + mediaText, fontsDetails);
+				mediaIndex++;
+				this.getFontsDetails(doc, ruleData.block.children, sheetIndex, fontsDetails, sourceLists);
+			} else if (ruleData.type == "Atrule" && ruleData.name == "supports" && ruleData.block && ruleData.block.children && ruleData.prelude) {
+				const supportsText = cssTree.generate(ruleData.prelude);
+				const fontsDetails = this.createFontsDetailsInfo();
+				mediaFontsDetails.supports.set("supports-" + sheetIndex + "-" + supportsIndex + "-" + supportsText, fontsDetails);
+				supportsIndex++;
+				this.getFontsDetails(doc, ruleData.block.children, sheetIndex, fontsDetails, sourceLists);
+			} else if (ruleData.type == "Atrule" && ruleData.name == "layer" && ruleData.block && ruleData.block.children && ruleData.prelude) {
+				const layerText = cssTree.generate(ruleData.prelude);
+				const fontsDetails = this.createFontsDetailsInfo();
+				mediaFontsDetails.layers.set("layer-" + sheetIndex + "-" + layerIndex + "-" + layerText, fontsDetails);
+				layerIndex++;
+				this.getFontsDetails(doc, ruleData.block.children, sheetIndex, fontsDetails, sourceLists);
+			} else if (ruleData.type == "Atrule" && ruleData.name == "font-face" && ruleData.block && ruleData.block.children) {
+				const src = this.getPropertyValue(ruleData, "src");
+				// Reuse the source list for this exact src text; otherwise split its url()/local()
+				// entries once, so repeated faces do not reparse the same embedded font payload.
+				let fontInfo = sourceLists.get(src);
+				if (!fontInfo) {
+					fontInfo = [];
+					if (src) {
+						const fontSources = src.match(REGEXP_URL_FUNCTION);
+						if (fontSources) {
+							fontSources.forEach(fontSource => {
+								const source = fontSource.match(REGEXP_FONT_SRC)[1];
+								// Keep the last occurrence of each source, in reverse CSS order,
+								// matching the later selector's backwards scan and final reversal.
+								if (fontInfo.includes(source)) {
+									fontInfo.splice(fontInfo.indexOf(source), 1);
+								}
+								fontInfo.unshift(source);
+							});
+						}
+					}
+					sourceLists.set(src, fontInfo);
+				}
+				// Selection reverses and edits these lists; rules must not mutate the cached list.
+				mediaFontsDetails.fonts.set(ruleData, fontInfo.slice());
+			}
+		});
+	}
+
+	createFontsDetailsInfo() {
+		return {
+			fonts: new Map(),
+			medias: new Map(),
+			supports: new Map(),
+			layers: new Map(),
+			repeatedFonts: new Set()
+		};
+	}
+
+	getFontFacesGlyphRanges(stylesheets, options) {
+		const familiesRanges = new Map();
+		(options.usedFontsCharacters || []).forEach(([fontFamily, , ranges, unknown]) => {
+			let familyRanges = familiesRanges.get(fontFamily);
+			if (!familyRanges) {
+				familyRanges = { ranges: [], unknown: false };
+				familiesRanges.set(fontFamily, familyRanges);
+			}
+			familyRanges.ranges.push(...(ranges || []));
+			familyRanges.unknown = familyRanges.unknown || Boolean(unknown);
+		});
+		const fontFaces = [];
+		stylesheets.forEach(stylesheetInfo => {
+			if (stylesheetInfo.stylesheet && stylesheetInfo.stylesheet.children) {
+				forEachFontFaceRule(stylesheetInfo.stylesheet.children, ruleData => {
+					const fontFamily = normalizeFontFamily(this.getPropertyValue(ruleData, "font-family"));
+					const familyRanges = fontFamily && familiesRanges.get(fontFamily);
+					fontFaces.push({ urlNodes: getUrlFunctions(ruleData), ranges: familyRanges && !familyRanges.unknown ? familyRanges.ranges : null });
+				});
+			}
+		});
+		return fontFaces;
+	}
+
+	getFontKey(ruleData) {
+		return JSON.stringify([
+			normalizeFontFamily(this.getPropertyValue(ruleData, "font-family")),
+			getFontWeight(this.getPropertyValue(ruleData, "font-weight") || "400"),
+			this.getPropertyValue(ruleData, "font-style") || "normal",
+			this.getPropertyValue(ruleData, "unicode-range"),
+			getFontStretch(this.getPropertyValue(ruleData, "font-stretch")),
+			this.getPropertyValue(ruleData, "font-width"),
+			this.getPropertyValue(ruleData, "font-variant") || "normal",
+			this.getPropertyValue(ruleData, "font-feature-settings"),
+			this.getPropertyValue(ruleData, "font-variation-settings"),
+			this.getPropertyValue(ruleData, "ascent-override"),
+			this.getPropertyValue(ruleData, "descent-override"),
+			this.getPropertyValue(ruleData, "line-gap-override"),
+			this.getPropertyValue(ruleData, "size-adjust")
+		]);
+	}
+
+	getPropertyValue(ruleData, propertyName) {
+		let value;
+		if (ruleData.block.children) {
+			ruleData.block.children.forEach(node => {
+				if (node.property == propertyName) {
+					try {
+						// Reuse the IE-hack check's serialization: src can contain megabytes of font data.
+						const generated = cssTree.generate(node.value);
+						if (!generated.match(/\\9$/)) {
+							value = generated;
+						}
+					} catch {
+						// A broken last declaration still overrides earlier ones, as before.
+						value = undefined;
+					}
+				}
+			});
+		}
+		return value;
+	}
+}
+
+// Resource metadata belongs to this capture; cached records never carry a rule's mutable valid flag.
+function processFontDetails(fontsDetails, fontResources, sourceDetails = new Map()) {
+	fontsDetails.fonts.forEach((fontInfo, fontKey) => {
+		fontsDetails.fonts.set(fontKey, fontInfo.map(fontSource => {
+			// Clone on both paths so one rule's fallback result cannot affect another rule.
+			if (sourceDetails.has(fontSource)) {
+				return { ...sourceDetails.get(fontSource) };
+			}
+			const fontFormatMatch = fontSource.match(REGEXP_FONT_FORMAT_VALUE);
+			const fontTechMatch = fontSource.match(REGEXP_FONT_TECH_VALUE);
+			let fontFormat, fontTech;
+			const fontUrl = getURL(fontSource);
+			if (fontFormatMatch && fontFormatMatch[1]) {
+				fontFormat = fontFormatMatch[1].replace(REGEXP_SIMPLE_QUOTES_STRING, "$1").replace(REGEXP_DOUBLE_QUOTES_STRING, "$1").toLowerCase();
+				const fontFormatSupportsMatch = fontFormat.match(REGEXP_FONT_FORMAT_SUPPORTS);
+				if (fontFormatSupportsMatch) {
+					fontFormat = fontFormatSupportsMatch[1];
+					fontTech = fontFormatSupportsMatch[2];
+				}
+			}
+			if (fontTechMatch && fontTechMatch[1]) {
+				fontTech = fontTechMatch[1].toLowerCase();
+			}
+			if (!fontFormat) {
+				const fontFormatMatch = fontSource.match(REGEXP_URL_FUNCTION_WOFF);
+				if (fontFormatMatch && fontFormatMatch[1]) {
+					fontFormat = fontFormatMatch[1];
+				} else {
+					const fontFormatMatch = fontSource.match(REGEXP_URL_FUNCTION_WOFF_ALT);
+					if (fontFormatMatch && fontFormatMatch[1]) {
+						fontFormat = fontFormatMatch[1];
+					}
+				}
+			}
+			if (!fontFormat && fontUrl) {
+				const fontFormatMatch = fontUrl.match(REGEXP_FONT_FORMAT);
+				if (fontFormatMatch && fontFormatMatch[1]) {
+					fontFormat = fontFormatMatch[1];
+				}
+			}
+			let sourceInfo;
+			if (fontResources) {
+				const fontResource = Array.from(fontResources.values()).find(info => info.name == fontUrl);
+				sourceInfo = { src: fontSource.match(REGEXP_FONT_SRC)[1], fontUrl, format: fontFormat, tech: fontTech, contentType: fontResource && fontResource.contentType };
+			} else {
+				sourceInfo = { src: fontSource.match(REGEXP_FONT_SRC)[1], fontUrl, format: fontFormat, tech: fontTech };
+			}
+			sourceDetails.set(fontSource, sourceInfo);
+			return { ...sourceInfo };
+		}));
+	});
+	if (fontResources) {
+		fontsDetails.medias.forEach(mediaFontsDetails => processFontDetails(mediaFontsDetails, fontResources, sourceDetails));
+		fontsDetails.supports.forEach(supportsFontsDetails => processFontDetails(supportsFontsDetails, fontResources, sourceDetails));
+		fontsDetails.layers.forEach(layerFontsDetails => processFontDetails(layerFontsDetails, fontResources, sourceDetails));
+	} else {
+		fontsDetails.medias.forEach(mediaFontsDetails => processFontDetails(mediaFontsDetails, undefined, sourceDetails));
+		fontsDetails.supports.forEach(supportsFontsDetails => processFontDetails(supportsFontsDetails, undefined, sourceDetails));
+		fontsDetails.layers.forEach(layerFontsDetails => processFontDetails(layerFontsDetails, undefined, sourceDetails));
+	}
+}
+
+function getUpdatedResourceContent(resourceURL, options) {
+	if (options.rootDocument && options.updatedResources[resourceURL]) {
+		options.updatedResources[resourceURL].retrieved = true;
+		return options.updatedResources[resourceURL].content;
+	}
+}
+
+function keepDisplayedSrcsets(doc, baseURI, options) {
+	const imgElements = new Set();
+	if (options.images) {
+		doc.querySelectorAll("img[" + util.IMAGE_ATTRIBUTE_NAME + "]").forEach(imgElement => {
+			const imageData = options.images[Number(imgElement.getAttribute(util.IMAGE_ATTRIBUTE_NAME))];
+			const currentSrc = imageData && imageData.currentSrc;
+			if (currentSrc && !isDataURL(currentSrc) && imgElement.getAttribute("src") != util.EMPTY_RESOURCE) {
+				const ownerElements = [];
+				const parentElement = imgElement.parentElement;
+				if (parentElement && parentElement.tagName.toUpperCase() == "PICTURE") {
+					ownerElements.push(...Array.from(parentElement.querySelectorAll(":scope > source[srcset]")));
+				}
+				if (imgElement.getAttribute("srcset")) {
+					ownerElements.push(imgElement);
+				}
+				let candidate;
+				const ownerElement = ownerElements.find(ownerElement => {
+					candidate = getDisplayedCandidate(ownerElement.getAttribute("srcset"), currentSrc, baseURI);
+					return candidate;
+				});
+				if (candidate && (candidate.w || candidate.d !== undefined)) {
+					imgElement.setAttribute("srcset", serializeSrcset([{ url: currentSrc, w: candidate.w, h: candidate.h, d: candidate.d }]));
+					const sizes = candidate.w && ownerElement.getAttribute("sizes");
+					if (sizes) {
+						imgElement.setAttribute("sizes", sizes);
+					} else {
+						imgElement.removeAttribute("sizes");
+					}
+					imgElements.add(imgElement);
+				}
+			}
+		});
+	}
+	return imgElements;
+}
+
+function getDisplayedCandidate(srcset, currentSrc, baseURI) {
+	try {
+		return util.parseSrcset(srcset).find(candidate => {
+			try {
+				return util.resolveURL(candidate.url, baseURI) == currentSrc;
+				// eslint-disable-next-line no-unused-vars
+			} catch (error) {
+				return false;
+			}
+		});
+		// eslint-disable-next-line no-unused-vars
+	} catch (error) {
+		// ignored
+	}
+}
+
+function normalizeURL(url) {
+	if (!url || url.startsWith(DATA_URI_PREFIX)) {
+		return url;
+	} else {
+		return url.split("#")[0];
+	}
+}
+
+function matchCharsetEquals(stylesheetContent = "", charset = UTF8_CHARSET) {
+	const stylesheetCharset = getCharset(stylesheetContent);
+	if (stylesheetCharset) {
+		return stylesheetCharset == charset.toLowerCase();
+	} else {
+		return true;
+	}
+}
+
+function getCharset(stylesheetContent = "") {
+	const match = stylesheetContent.match(/^@charset\s+"([^"]*)";/i);
+	if (match && match[1]) {
+		return match[1].toLowerCase().trim();
+	}
+}
+
+function removeFontFaceRules(cssRules) {
+	const removedRules = [];
+	for (let cssRule = cssRules.head; cssRule; cssRule = cssRule.next) {
+		const ruleData = cssRule.data;
+		if (ruleData.type == "Atrule" && decodeName(ruleData.name) == "font-face") {
+			removedRules.push(cssRule);
+		} else {
+			const children = getNestedChildren(ruleData);
+			if (children) {
+				removeFontFaceRules(children);
+			}
+		}
+	}
+	removedRules.forEach(cssRule => cssRules.remove(cssRule));
+}
+
+function getUrlFunctions(declarationList) {
+	return cssTree.findAll(declarationList, node => node.type == "Url");
+}
+
+function forEachFontFaceRule(cssRules, callback) {
+	cssRules.forEach(ruleData => {
+		if (ruleData.type == "Atrule" && ruleData.name == "import" && ruleData.prelude && ruleData.prelude.children && ruleData.prelude.children.head.data.importedChildren) {
+			forEachFontFaceRule(ruleData.prelude.children.head.data.importedChildren, callback);
+		} else if (ruleData.type == "Atrule" && decodeName(ruleData.name) == "font-face") {
+			if (ruleData.block && ruleData.block.children) {
+				callback(ruleData);
+			}
+		} else if (ruleData.type == "Atrule" && ruleData.block && ruleData.block.children) {
+			forEachFontFaceRule(ruleData.block.children, callback);
+		}
+	});
+}
+
+function recoverFontFaceSources(stylesheet) {
+	cssTree.walk(stylesheet, {
+		visit: "Atrule",
+		enter(ruleData) {
+			if (decodeName(ruleData.name) == "font-face" && ruleData.block && ruleData.block.children) {
+				ruleData.block.children.forEach(declaration => {
+					if (declaration.type == "Declaration" && declaration.property == "src" && declaration.value && declaration.value.type == "Raw") {
+						const sources = splitFontSources(declaration.value.value).map(parseFontSource).filter(Boolean);
+						if (sources.length) {
+							const children = new cssTree.List();
+							sources.forEach((source, index) => {
+								if (index) {
+									children.push({ type: "Operator", value: "," });
+								}
+								source.children.forEach(child => children.push(child));
+							});
+							declaration.value = { type: "Value", children };
+						}
+					}
+				});
+			}
+		}
+	});
+}
+
+function splitFontSources(value) {
+	const { Function, LeftParenthesis, LeftSquareBracket, LeftCurlyBracket, RightParenthesis, RightSquareBracket, RightCurlyBracket, Comma } = cssTree.tokenTypes;
+	const sources = [];
+	let depth = 0, start = 0;
+	cssTree.tokenize(value, (type, tokenStart, tokenEnd) => {
+		if (type == Function || type == LeftParenthesis || type == LeftSquareBracket || type == LeftCurlyBracket) {
+			depth++;
+		} else if (type == RightParenthesis || type == RightSquareBracket || type == RightCurlyBracket) {
+			depth = Math.max(0, depth - 1);
+		} else if (type == Comma && !depth) {
+			sources.push(value.substring(start, tokenStart));
+			start = tokenEnd;
+		}
+	});
+	sources.push(value.substring(start));
+	return sources;
+}
+
+function parseFontSource(source) {
+	try {
+		const value = cssTree.parse(source, { context: "value" });
+		if (cssTree.find(value, node => node.type == "Url" || (node.type == "Function" && node.name.toLowerCase() == "local"))) {
+			return value;
+		}
+		// eslint-disable-next-line no-unused-vars
+	} catch (error) {
+		// ignored
+	}
+}
+
+function getImportFunctions(declarationList) {
+	return cssTree.findAll(declarationList, node => node.type == "Atrule" && node.name == "import");
+}
+
+function closeStylesheetContent(content, nested) {
+	const tokenTypes = cssTree.tokenTypes;
+	const blockEnds = new Map([
+		[tokenTypes.Function, ")"],
+		[tokenTypes.LeftParenthesis, ")"],
+		[tokenTypes.LeftSquareBracket, "]"],
+		[tokenTypes.LeftCurlyBracket, CSS_BLOCK_END]
+	]);
+	const blockEndTypes = new Map([
+		[tokenTypes.RightParenthesis, ")"],
+		[tokenTypes.RightSquareBracket, "]"],
+		[tokenTypes.RightCurlyBracket, CSS_BLOCK_END]
+	]);
+	const ignoredTokenTypes = new Set([tokenTypes.WhiteSpace, tokenTypes.Comment, tokenTypes.CDO, tokenTypes.CDC]);
+	const openBlockEnds = [];
+	const unmatchedBlockEnds = [];
+	let lastTokenType, lastTokenStart = 0, openRule = false, openAtRule = false;
+	cssTree.tokenize(content, (tokenType, tokenStart) => {
+		lastTokenType = tokenType;
+		lastTokenStart = tokenStart;
+		if (!openBlockEnds.length && !ignoredTokenTypes.has(tokenType)) {
+			if (openRule && openAtRule && tokenType == tokenTypes.Semicolon) {
+				openRule = false;
+			} else if (!openRule) {
+				openRule = true;
+				openAtRule = tokenType == tokenTypes.AtKeyword;
+			}
+		}
+		if (blockEnds.has(tokenType)) {
+			openBlockEnds.push(blockEnds.get(tokenType));
+		} else if (blockEndTypes.has(tokenType) && openBlockEnds[openBlockEnds.length - 1] == blockEndTypes.get(tokenType)) {
+			openBlockEnds.pop();
+			if (!openBlockEnds.length && tokenType == tokenTypes.RightCurlyBracket) {
+				openRule = false;
+			}
+		} else if (!openBlockEnds.length && tokenType == tokenTypes.RightCurlyBracket) {
+			unmatchedBlockEnds.push(tokenStart);
+		}
+	});
+	if (nested) {
+		unmatchedBlockEnds.forEach(tokenStart => content = content.substring(0, tokenStart) + CSS_UNMATCHED_BLOCK_END + content.substring(tokenStart + 1));
+	}
+	const lastToken = content.substring(lastTokenStart);
+	let tokenEnd = "";
+	if (lastTokenType == tokenTypes.Comment) {
+		if (lastToken.length < CSS_COMMENT_MIN_LENGTH || !lastToken.endsWith(CSS_COMMENT_END)) {
+			tokenEnd = CSS_COMMENT_END;
+		}
+	} else if (lastTokenType !== undefined) {
+		const endsWithEscapeCharacter = isEscapedEnd(content);
+		if (endsWithEscapeCharacter) {
+			content = content.substring(0, content.length - 1);
+		}
+		if (lastTokenType == tokenTypes.String) {
+			const quote = lastToken[0];
+			if (endsWithEscapeCharacter || lastToken.length < 2 || !lastToken.endsWith(quote) || isEscapedEnd(lastToken.substring(0, lastToken.length - 1))) {
+				tokenEnd = quote;
+			}
+		} else if (lastTokenType == tokenTypes.Url || lastTokenType == tokenTypes.BadUrl) {
+			if (endsWithEscapeCharacter || !lastToken.endsWith(CSS_URL_END) || isEscapedEnd(lastToken.substring(0, lastToken.length - 1))) {
+				tokenEnd = CSS_URL_END;
+			}
+		}
+	}
+	let ruleEnd = "";
+	if (openRule && openBlockEnds[0] != CSS_BLOCK_END) {
+		ruleEnd = openAtRule ? CSS_STATEMENT_END : CSS_EMPTY_BLOCK;
+	}
+	return content + tokenEnd + openBlockEnds.reverse().join("") + ruleEnd;
+}
+
+function isEscapedEnd(content) {
+	let escapeCharactersCount = 0;
+	while (content[content.length - 1 - escapeCharactersCount] == CSS_ESCAPE_CHARACTER) {
+		escapeCharactersCount++;
+	}
+	return escapeCharactersCount % 2 == 1;
+}
+
+function findShortcutIcon(shortcutIcons) {
+	shortcutIcons = shortcutIcons.filter(linkElement => linkElement.href != util.EMPTY_RESOURCE);
+	shortcutIcons.sort((linkElement1, linkElement2) => (parseInt(linkElement2.sizes, 10) || 16) - (parseInt(linkElement1.sizes, 10) || 16));
+	return shortcutIcons[0];
+}
+
+function getStylesheetReferrer(resourceURL, options) {
+	return (options.stylesheetReferrers && options.stylesheetReferrers.get(normalizeURL(resourceURL))) || {};
+}
+
+function getReferrerPolicy(element) {
+	if (element.tagName.toUpperCase() == "SOURCE" && element.parentElement && element.parentElement.tagName.toUpperCase() == "PICTURE") {
+		element = element.parentElement.querySelector("img");
+	}
+	if (element && REFERRER_POLICY_ELEMENTS.includes(element.tagName.toUpperCase()) && element.referrerPolicy) {
+		return element.referrerPolicy;
+	}
+}
+
+function isDataURL(url) {
+	return url && (url.startsWith(DATA_URI_PREFIX) || url.startsWith(BLOB_URI_PREFIX));
+}
+
+function getURLHash(url) {
+	const hashMatch = url && !isDataURL(url) && url.match(REGEXP_URL_HASH);
+	return hashMatch ? hashMatch[0] : "";
+}
+
+function insertReferencedElement(doc, resourceElement, element) {
+	const parentElement = resourceElement.parentElement;
+	if (element.localName != "symbol") {
+		const defsElement = doc.createElementNS(SVG_NAMESPACE, "defs");
+		defsElement.appendChild(element);
+		element = defsElement;
+	}
+	parentElement.insertBefore(element, parentElement.firstChild);
+}
+
+function getUnusedId(doc, svgDoc) {
+	let index = 0;
+	while (doc.getElementById(SVG_ROOT_ID_PREFIX + index) || svgDoc.getElementById(SVG_ROOT_ID_PREFIX + index)) {
+		index++;
+	}
+	return SVG_ROOT_ID_PREFIX + index;
+}
+
+function getFragmentElement(svgDoc, hash) {
+	const fragmentId = hash.substring(1);
+	let element = svgDoc.getElementById(fragmentId);
+	if (!element) {
+		try {
+			element = svgDoc.getElementById(decodeURIComponent(fragmentId));
+		} catch {
+			// ignored
+		}
+	}
+	return element;
+}
+
+function getSVGFragmentContent(svgContent, hash) {
+	const svgDoc = util.parseSVGContent(svgContent);
+	const rootElement = svgDoc.documentElement && svgDoc.documentElement.localName == "svg" ? svgDoc.documentElement : svgDoc.querySelector("svg");
+	const element = rootElement && getFragmentElement(svgDoc, hash);
+	if (element) {
+		let fragmentElement;
+		if (element.localName == "view") {
+			const viewBox = parseViewBox(element.getAttribute("viewBox"));
+			if (viewBox) {
+				const tileElement = Array.from(rootElement.querySelectorAll("svg")).find(svgElement => testViewBoxMatch(svgElement, viewBox));
+				if (tileElement) {
+					fragmentElement = getStandaloneSVG(tileElement);
+				} else {
+					fragmentElement = rootElement.cloneNode(true);
+					fragmentElement.setAttribute("viewBox", viewBox.join(" "));
+				}
+			}
+		} else if (element.localName == "symbol") {
+			fragmentElement = svgDoc.createElementNS(SVG_NAMESPACE, "svg");
+			["viewBox", "preserveAspectRatio"].forEach(attributeName => {
+				if (element.hasAttribute(attributeName)) {
+					fragmentElement.setAttribute(attributeName, element.getAttribute(attributeName));
+				}
+			});
+			Array.from(rootElement.children).filter(child => child.localName == "defs").forEach(defsElement => fragmentElement.appendChild(defsElement.cloneNode(true)));
+			Array.from(element.childNodes).forEach(childNode => fragmentElement.appendChild(childNode.cloneNode(true)));
+		} else if (element.localName == "svg" && element != rootElement) {
+			fragmentElement = getStandaloneSVG(element);
+		}
+		if (fragmentElement) {
+			if (!fragmentElement.hasAttribute("xmlns")) {
+				fragmentElement.setAttributeNS(XMLNS_NAMESPACE, "xmlns", SVG_NAMESPACE);
+			}
+			return fragmentElement.outerHTML;
+		}
+	}
+}
+
+async function getSVGFragmentDataURI(dataURI, hash) {
+	const base64Index = dataURI.indexOf(";base64,");
+	if (base64Index != -1) {
+		const bytes = Uint8Array.from(atob(dataURI.substring(base64Index + 8)), character => character.charCodeAt(0));
+		const fragmentContent = getSVGFragmentContent(new TextDecoder().decode(bytes), hash);
+		if (fragmentContent) {
+			return getDataURI(new Blob([fragmentContent], { type: "image/svg+xml" }));
+		}
+	}
+	return dataURI + hash;
+}
+
+function getStandaloneSVG(svgElement) {
+	const standaloneElement = svgElement.cloneNode(true);
+	standaloneElement.removeAttribute("x");
+	standaloneElement.removeAttribute("y");
+	return standaloneElement;
+}
+
+function parseViewBox(value) {
+	const viewBox = value ? value.trim().split(/[\s,]+/).map(Number) : [];
+	if (viewBox.length == 4 && viewBox.every(number => !Number.isNaN(number))) {
+		return viewBox;
+	}
+}
+
+function testViewBoxMatch(svgElement, viewBox) {
+	const [x, y, width, height] = ["x", "y", "width", "height"].map(attributeName => Number(svgElement.getAttribute(attributeName) || (attributeName == "x" || attributeName == "y" ? 0 : NaN)));
+	return x == viewBox[0] && y == viewBox[1] && width == viewBox[2] && height == viewBox[3];
+}
+
+function replaceOriginalURLs(stylesheetContent) {
+	return stylesheetContent.replace(/url\(-sf-url-original\\\(\\"(.*?)\\"\\\)\\ /g, "/* original URL: $1 */url(");
+}
+
+function testIgnoredPath(resourceURL) {
+	return resourceURL && (resourceURL.startsWith(DATA_URI_PREFIX) || resourceURL == ABOUT_BLANK_URI);
+}
+
+function parseStylesheet(content) {
+	try {
+		return cssTree.parse(content, { context: "stylesheet", parseCustomProperty: true });
+		// eslint-disable-next-line no-unused-vars
+	} catch (error) {
+		return cssTree.parse("", { context: "stylesheet", parseCustomProperty: true });
+	}
+}
+
+function getLinkedImageURL(resourceElement, resourceURL, baseURI, options) {
+	if (options.blockImages && options.linkBlockedImages && !UNLINKED_IMAGE_TAG_NAMES.includes(resourceElement.tagName.toUpperCase()) && testValidPath(resourceURL) && !testIgnoredPath(resourceURL)) {
+		let linkedImageURL;
+		try {
+			linkedImageURL = util.resolveURL(resourceURL, baseURI);
+			// eslint-disable-next-line no-unused-vars
+		} catch (error) {
+			// ignored
+		}
+		if (isLinkedImageURL(linkedImageURL, options)) {
+			return linkedImageURL;
+		}
+	}
+}
+
+function isLinkedImageURL(resourceURL, options) {
+	return Boolean(options.blockImages && options.linkBlockedImages && resourceURL && resourceURL.match(HTTP_URI_PREFIX) && testValidURL(resourceURL));
+}
+
+function getLinkedImagesCSPSources(options) {
+	return options.blockImages && options.linkBlockedImages ? LINKED_IMAGES_CSP_SOURCES : "";
+}
+
+function testValidPath(resourceURL) {
+	return resourceURL && !resourceURL.match(EMPTY_URL);
+}
+
+function testValidURL(resourceURL) {
+	return testValidPath(resourceURL) && (resourceURL.match(HTTP_URI_PREFIX) || resourceURL.match(FILE_URI_PREFIX) || resourceURL.match(EXTENSION_URI_PREFIX) || resourceURL.startsWith(BLOB_URI_PREFIX)) && resourceURL.match(NOT_EMPTY_URL);
+}
+
+function getURL(urlFunction) {
+	urlFunction = urlFunction.replace(/url\(-sf-url-original\\\(\\"(.*?)\\"\\\)\\ /g, "");
+	const urlMatch = urlFunction.match(REGEXP_URL_SIMPLE_QUOTES_FN) ||
+		urlFunction.match(REGEXP_URL_DOUBLE_QUOTES_FN) ||
+		urlFunction.match(REGEXP_URL_NO_QUOTES_FN);
+	return urlMatch && urlMatch[1];
+}
+
+async function resizeImage(doc, dataURI, { imageReductionFactor, imageQuality }, element) {
+	if (dataURI) {
+		const contentType = dataURI.substring(5, dataURI.indexOf(";"));
+		if ((contentType == JPEG_CONTENT_TYPE ||
+			contentType == PNG_CONTENT_TYPE ||
+			contentType == WEBP_CONTENT_TYPE) && !isAnimatedImage(dataURI, contentType)) {
+			try {
+				const image = new Image();
+				image.src = dataURI;
+				await new Promise((resolve, reject) => {
+					image.onload = resolve;
+					image.onerror = reject;
+				});
+				const width = image.naturalWidth / imageReductionFactor;
+				const height = image.naturalHeight / imageReductionFactor;
+				const quality = imageQuality === undefined ? DEFAULT_IMAGE_QUALITY : Number(imageQuality);
+				let blob;
+				try {
+					const canvas = new OffscreenCanvas(width, height);
+					const context = canvas.getContext("2d");
+					context.drawImage(image, 0, 0, width, height);
+					blob = await canvas.convertToBlob({ type: contentType, quality });
+				} catch {
+					const canvas = doc.createElement("canvas");
+					canvas.width = width;
+					canvas.height = height;
+					const context = canvas.getContext("2d");
+					context.drawImage(image, 0, 0, width, height);
+					blob = await new Promise((resolve, reject) => canvas.toBlob(blob => {
+						if (blob) {
+							resolve(blob);
+						} else {
+							reject(new Error("Canvas toBlob failed"));
+						}
+					}, contentType, quality));
+				}
+				if (blob.type == contentType) {
+					const resizedDataURI = await toDataURI(blob, contentType);
+					if (resizedDataURI.length < dataURI.length) {
+						dataURI = resizedDataURI;
+						if (element && isUnsizedSVGImage(element)) {
+							element.setAttribute("width", image.naturalWidth);
+							element.setAttribute("height", image.naturalHeight);
+						}
+					}
+				}
+			} catch {
+				// ignored
+			}
+		}
+	}
+	return dataURI;
+}
+
+function isAnimatedImage(dataURI, contentType) {
+	const dataIndex = dataURI.indexOf(BASE64_DATA_URI_MARKER);
+	if (dataIndex == -1) {
+		return false;
+	}
+	const dataOffset = dataIndex + BASE64_DATA_URI_MARKER.length;
+	try {
+		if (contentType == PNG_CONTENT_TYPE) {
+			return isAnimatedPNG(atob(dataURI.substring(dataOffset)));
+		} else if (contentType == WEBP_CONTENT_TYPE) {
+			return isAnimatedWebP(atob(dataURI.substring(dataOffset, dataOffset + WEBP_HEADER_BASE64_LENGTH)));
+		}
+	} catch {
+		// ignored
+	}
+	return false;
+}
+
+function isAnimatedPNG(data) {
+	let offset = PNG_SIGNATURE_LENGTH;
+	while (offset + PNG_CHUNK_HEADER_LENGTH <= data.length) {
+		const chunkLength = (data.charCodeAt(offset) * 0x1000000) + (data.charCodeAt(offset + 1) << 16) + (data.charCodeAt(offset + 2) << 8) + data.charCodeAt(offset + 3);
+		const chunkType = data.substring(offset + 4, offset + PNG_CHUNK_HEADER_LENGTH);
+		if (chunkType == PNG_ANIMATION_CHUNK_TYPE) {
+			return true;
+		} else if (chunkType == PNG_IMAGE_DATA_CHUNK_TYPE) {
+			return false;
+		}
+		offset += PNG_CHUNK_HEADER_LENGTH + chunkLength + PNG_CHUNK_CRC_LENGTH;
+	}
+	return false;
+}
+
+function isAnimatedWebP(data) {
+	return data.substring(WEBP_FIRST_CHUNK_OFFSET, WEBP_FIRST_CHUNK_OFFSET + WEBP_EXTENDED_CHUNK_TYPE.length) == WEBP_EXTENDED_CHUNK_TYPE &&
+		Boolean(data.charCodeAt(WEBP_FLAGS_OFFSET) & WEBP_ANIMATION_FLAG);
+}
+
+function isUnsizedSVGImage(element) {
+	return element.namespaceURI == SVG_NAMESPACE &&
+		element.localName == "image" &&
+		isAutoSize(element.getAttribute("width")) &&
+		isAutoSize(element.getAttribute("height"));
+}
+
+function isAutoSize(value) {
+	return value == null || value.trim().toLowerCase() == "auto";
+}
+
+function toDataURI(content, contentType, charset) {
+	const blob = content instanceof Blob ? content : new Blob([content], { type: (contentType || "") + (charset ? ";charset=" + charset : "") });
+	return getDataURI(blob);
+}

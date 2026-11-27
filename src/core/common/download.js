@@ -62,30 +62,12 @@ async function downloadPage(pageData, options) {
 	const message = {
 		method: "downloads.download",
 		taskId: options.taskId,
-		addProof: options.addProof,
-		woleetKey: options.woleetKey,
 		insertTextBody: options.insertTextBody,
 		confirmFilename: options.confirmFilename,
 		filenameConflictAction: options.filenameConflictAction,
 		filename: pageData.filename,
 		mimeType: pageData.mimeType,
 		saveToClipboard: options.saveToClipboard,
-		saveToGDrive: options.saveToGDrive,
-		saveToDropbox: options.saveToDropbox,
-		saveWithWebDAV: options.saveWithWebDAV,
-		webDAVURL: options.webDAVURL,
-		webDAVUser: options.webDAVUser,
-		webDAVPassword: options.webDAVPassword,
-		saveWithMCP: options.saveWithMCP,
-		mcpServerUrl: options.mcpServerUrl,
-		mcpAuthToken: options.mcpAuthToken,
-		saveToGitHub: options.saveToGitHub,
-		githubToken: options.githubToken,
-		githubUser: options.githubUser,
-		githubRepository: options.githubRepository,
-		githubBranch: options.githubBranch,
-		saveWithCompanion: options.saveWithCompanion,
-		forceWebAuthFlow: options.forceWebAuthFlow,
 		filenameReplacementCharacter: options.filenameReplacementCharacter,
 		filenameReplacedCharacters: options.filenameReplacedCharacters,
 		filenameReplacementCharacters: options.filenameReplacementCharacters,
@@ -117,17 +99,6 @@ async function downloadPage(pageData, options) {
 		compressContent: options.compressContent,
 		foregroundSave: options.foregroundSave,
 		sharePage: options.sharePage,
-		saveToRestFormApi: options.saveToRestFormApi,
-		saveToRestFormApiUrl: options.saveToRestFormApiUrl,
-		saveToRestFormApiFileFieldName: options.saveToRestFormApiFileFieldName,
-		saveToRestFormApiUrlFieldName: options.saveToRestFormApiUrlFieldName,
-		saveToRestFormApiToken: options.saveToRestFormApiToken,
-		saveToS3: options.saveToS3,
-		S3Domain: options.S3Domain,
-		S3Region: options.S3Region,
-		S3Bucket: options.S3Bucket,
-		S3AccessKey: options.S3AccessKey,
-		S3SecretKey: options.S3SecretKey,
 		infobarPositionAbsolute: options.infobarPositionAbsolute,
 		infobarPositionTop: options.infobarPositionTop,
 		infobarPositionBottom: options.infobarPositionBottom,
@@ -140,7 +111,7 @@ async function downloadPage(pageData, options) {
 		browser.runtime.sendMessage({ method: "ping" }).then(() => { });
 	}, 15000);
 	if (options.compressContent) {
-		if ((!options.backgroundSave || options.saveToGDrive || options.saveToGitHub || options.saveWithCompanion || options.saveWithWebDAV || options.saveWithMCP || options.saveToDropbox || options.saveToRestFormApi || options.saveToS3) && options.confirmFilename && !options.openEditor) {
+		if (!options.backgroundSave && options.confirmFilename && !options.openEditor) {
 			pageData.filename = ui.prompt("Save as", pageData.filename);
 		}
 		if (pageData.filename) {
@@ -178,11 +149,8 @@ async function downloadPage(pageData, options) {
 			browser.runtime.sendMessage({ method: "ui.processCancelled" });
 		}
 	} else {
-		if ((options.backgroundSave && !options.sharePage) || options.openEditor || options.saveToGDrive || options.saveToGitHub || options.saveWithCompanion || options.saveWithWebDAV || options.saveWithMCP || options.saveToDropbox || options.saveToRestFormApi || options.saveToS3) {
-			let filename = pageData.filename;
-			if ((options.saveToGDrive || options.saveToGitHub || options.saveWithCompanion || options.saveWithWebDAV || options.saveWithMCP || options.saveToDropbox || options.saveToRestFormApi || options.saveToS3) && options.confirmFilename && !options.openEditor) {
-				filename = ui.prompt("Save as", pageData.filename);
-			}
+		if ((options.backgroundSave && !options.sharePage) || options.openEditor) {
+			const filename = pageData.filename;
 			if (filename) {
 				message.filename = pageData.filename = filename;
 				const blob = new Blob([pageData.content], { type: pageData.mimeType });
@@ -220,8 +188,7 @@ async function downloadPage(pageData, options) {
 			}
 			browser.runtime.sendMessage({ method: "ui.processEnd" });
 		}
-		const hash = options.openEditor ? null : pageData.hash;
-		await browser.runtime.sendMessage({ method: "downloads.end", taskId: options.taskId, hash, woleetKey: options.woleetKey });
+		await browser.runtime.sendMessage({ method: "downloads.end", taskId: options.taskId });
 	}
 	clearInterval(pingInterval);
 }

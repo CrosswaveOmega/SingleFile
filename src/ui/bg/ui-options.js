@@ -21,7 +21,7 @@
  *   Source.
  */
 
-/* global browser, window, document, localStorage, location, fetch, TextDecoder, DOMParser, HTMLElement, MouseEvent, btoa, URLSearchParams, setInterval, clearInterval */
+/* global browser, window, document, localStorage, location, fetch, TextDecoder, DOMParser, HTMLElement, MouseEvent, btoa */
 
 import {
 	getReplacements,
@@ -32,11 +32,9 @@ import {
 	testCharacters
 } from "./../common/filename-replacement.js";
 
-const EXTERNAL_CAPTURE_PING_DELAY = 15000;
 const TAB_GROUPS_PERMISSION = "tabGroups";
 const DEFAULT_CONTAINER_ID = "firefox-default";
 const AUTO_SAVE_TABS_INPUT_CLASS = "auto-save-tabs-input";
-const EXTERNAL_CAPTURE_PENDING_REQUEST_TIMEOUT = 300000;
 const HELP_ICON_URL = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABQAAAAUCAYAAACNiR0NAAABIUlEQVQ4y+2TsarCMBSGvxTBRdqiUZAWOrhJB9EXcPKFfCvfQYfulUKHDqXg4CYUJSioYO4mSDX3ttzt3n87fMlHTpIjlsulxpDZbEYYhgghSNOUOI5Ny2mZYBAELBYLer0eAJ7ncTweKYri4x7LJJRS0u12n7XrukgpjSc0CpVSXK/XZ32/31FKNW85z3PW6zXT6RSAJEnIsqy5UGvNZrNhu90CcDqd+C6tT6J+v//2Th+PB2VZ1hN2Oh3G4zGTyQTbtl/YbrdjtVpxu91+Ljyfz0RRhG3bzOfzF+Y4TvNXvlwuaK2pE4tfzr/wzwsty0IIURlL0998KxRCMBqN8H2/wlzXJQxD2u12vVkeDoeUZUkURRU+GAw4HA7s9/sK+wK6CWHasQ/S/wAAAABJRU5ErkJggg==";
 const HELP_PAGE_PATH_PREFIX = "/src/ui/pages/help";
 const HELP_PAGE_PATH_DEFAULT = "/src/ui/pages/help.html";
@@ -50,11 +48,8 @@ let DEFAULT_PROFILE_NAME,
 	AUTO_OPEN_EDITOR_SUPPORTED,
 	INFOBAR_SUPPORTED,
 	BOOKMARKS_API_SUPPORTED,
-	IDENTITY_API_SUPPORTED,
 	CLIPBOARD_API_SUPPORTED,
-	NATIVE_API_API_SUPPORTED,
 	WEB_BLOCKING_API_SUPPORTED,
-	EXTERNAL_CAPTURE_SUPPORTED,
 	SHARE_API_SUPPORTED,
 	DEFAULT_FILENAME_REPLACED_CHARACTERS,
 	DEFAULT_FILENAME_REPLACEMENT_CHARACTERS;
@@ -69,11 +64,8 @@ browser.runtime.sendMessage({ method: "config.getConstants" }).then(data => {
 		AUTO_OPEN_EDITOR_SUPPORTED,
 		INFOBAR_SUPPORTED,
 		BOOKMARKS_API_SUPPORTED,
-		IDENTITY_API_SUPPORTED,
 		CLIPBOARD_API_SUPPORTED,
-		NATIVE_API_API_SUPPORTED,
 		WEB_BLOCKING_API_SUPPORTED,
-		EXTERNAL_CAPTURE_SUPPORTED,
 		SHARE_API_SUPPORTED,
 		DEFAULT_FILENAME_REPLACED_CHARACTERS,
 		DEFAULT_FILENAME_REPLACEMENT_CHARACTERS
@@ -106,29 +98,6 @@ const insertCanonicalLinkLabel = document.getElementById("insertCanonicalLinkLab
 const saveToClipboardLabel = document.getElementById("saveToClipboardLabel");
 const saveToFilesystemLabel = document.getElementById("saveToFilesystemLabel");
 const sharePageLabel = document.getElementById("sharePageLabel");
-const addProofLabel = document.getElementById("addProofLabel");
-const woleetKeyLabel = document.getElementById("woleetKeyLabel");
-const saveToGDriveLabel = document.getElementById("saveToGDriveLabel");
-const saveToDropboxLabel = document.getElementById("saveToDropboxLabel");
-const saveWithWebDAVLabel = document.getElementById("saveWithWebDAVLabel");
-const webDAVURLLabel = document.getElementById("webDAVURLLabel");
-const webDAVUserLabel = document.getElementById("webDAVUserLabel");
-const webDAVPasswordLabel = document.getElementById("webDAVPasswordLabel");
-const saveWithMCPLabel = document.getElementById("saveWithMCPLabel");
-const mcpServerUrlLabel = document.getElementById("mcpServerUrlLabel");
-const mcpAuthTokenLabel = document.getElementById("mcpAuthTokenLabel");
-const saveToGitHubLabel = document.getElementById("saveToGitHubLabel");
-const githubTokenLabel = document.getElementById("githubTokenLabel");
-const githubUserLabel = document.getElementById("githubUserLabel");
-const githubRepositoryLabel = document.getElementById("githubRepositoryLabel");
-const githubBranchLabel = document.getElementById("githubBranchLabel");
-const saveWithCompanionLabel = document.getElementById("saveWithCompanionLabel");
-const saveToS3Label = document.getElementById("saveToS3Label");
-const S3DomainLabel = document.getElementById("S3DomainLabel");
-const S3RegionLabel = document.getElementById("S3RegionLabel");
-const S3BucketLabel = document.getElementById("S3BucketLabel");
-const S3AccessKeyLabel = document.getElementById("S3AccessKeyLabel");
-const S3SecretKeyLabel = document.getElementById("S3SecretKeyLabel");
 const compressHTMLLabel = document.getElementById("compressHTMLLabel");
 const insertTextBodyLabel = document.getElementById("insertTextBodyLabel");
 const insertEmbeddedImageLabel = document.getElementById("insertEmbeddedImageLabel");
@@ -180,7 +149,6 @@ const autoSaveDiscardLabel = document.getElementById("autoSaveDiscardLabel");
 const autoSaveRemoveLabel = document.getElementById("autoSaveRemoveLabel");
 const autoSaveRepeatLabel = document.getElementById("autoSaveRepeatLabel");
 const autoSaveRepeatDelayLabel = document.getElementById("autoSaveRepeatDelayLabel");
-const autoSaveExternalSaveLabel = document.getElementById("autoSaveExternalSaveLabel");
 const removeAlternativeFontsLabel = document.getElementById("removeAlternativeFontsLabel");
 const removeAlternativeImagesLabel = document.getElementById("removeAlternativeImagesLabel");
 const removeAlternativeMediasLabel = document.getElementById("removeAlternativeMediasLabel");
@@ -256,9 +224,6 @@ const openInfobarLabel = document.getElementById("openInfobarLabel");
 const animateInfobarLabel = document.getElementById("animateInfobarLabel");
 const removeInfobarSavedDateLabel = document.getElementById("removeInfobarSavedDateLabel");
 const miscLabel = document.getElementById("miscLabel");
-const externalCapturePermissionsLabel = document.getElementById("externalCapturePermissionsLabel");
-const externalCaptureAllowedIdsLabel = document.getElementById("externalCaptureAllowedIdsLabel");
-const externalCaptureDeniedIdsLabel = document.getElementById("externalCaptureDeniedIdsLabel");
 const helpLabel = document.getElementById("helpLabel");
 const synchronizeLabel = document.getElementById("synchronizeLabel");
 const customShortcutLabel = document.getElementById("customShortcutLabel");
@@ -306,24 +271,6 @@ const saveRawPageInput = document.getElementById("saveRawPageInput");
 const insertMetaCSPInput = document.getElementById("insertMetaCSPInput");
 const insertCanonicalLinkInput = document.getElementById("insertCanonicalLinkInput");
 const saveToClipboardInput = document.getElementById("saveToClipboardInput");
-const addProofInput = document.getElementById("addProofInput");
-const woleetKeyInput = document.getElementById("woleetKeyInput");
-const saveToGDriveInput = document.getElementById("saveToGDriveInput");
-const saveToDropboxInput = document.getElementById("saveToDropboxInput");
-const saveWithWebDAVInput = document.getElementById("saveWithWebDAVInput");
-const webDAVURLInput = document.getElementById("webDAVURLInput");
-const webDAVUserInput = document.getElementById("webDAVUserInput");
-const webDAVPasswordInput = document.getElementById("webDAVPasswordInput");
-const saveWithMCPInput = document.getElementById("saveWithMCPInput");
-const mcpServerUrlInput = document.getElementById("mcpServerUrlInput");
-const mcpAuthTokenInput = document.getElementById("mcpAuthTokenInput");
-const saveToGitHubInput = document.getElementById("saveToGitHubInput");
-const saveToS3Input = document.getElementById("saveToS3Input");
-const githubTokenInput = document.getElementById("githubTokenInput");
-const githubUserInput = document.getElementById("githubUserInput");
-const githubRepositoryInput = document.getElementById("githubRepositoryInput");
-const githubBranchInput = document.getElementById("githubBranchInput");
-const saveWithCompanionInput = document.getElementById("saveWithCompanionInput");
 const sharePageInput = document.getElementById("sharePageInput");
 const saveToFilesystemInput = document.getElementById("saveToFilesystemInput");
 const compressHTMLInput = document.getElementById("compressHTMLInput");
@@ -368,14 +315,6 @@ const confirmFilenameInput = document.getElementById("confirmFilenameInput");
 const filenameConflictActionInput = document.getElementById("filenameConflictActionInput");
 const displayInfobarInput = document.getElementById("displayInfobarInput");
 const displayStatsInput = document.getElementById("displayStatsInput");
-const externalCapturePermissionsSection = document.getElementById("externalCapturePermissionsSection");
-const externalCapturePendingRequest = document.getElementById("externalCapturePendingRequest");
-const externalCapturePendingRequestLabel = document.getElementById("externalCapturePendingRequestLabel");
-const externalCaptureApproveButton = document.getElementById("externalCaptureApproveButton");
-const externalCaptureDenyButton = document.getElementById("externalCaptureDenyButton");
-const externalCaptureAllowedIdsInput = document.getElementById("externalCaptureAllowedIdsInput");
-const externalCaptureDeniedIdsInput = document.getElementById("externalCaptureDeniedIdsInput");
-let externalCapturePingInterval;
 const backgroundSaveInput = document.getElementById("backgroundSaveInput");
 const autoSaveDelayInput = document.getElementById("autoSaveDelayInput");
 const autoSaveLoadInput = document.getElementById("autoSaveLoadInput");
@@ -385,7 +324,6 @@ const autoSaveRemoveInput = document.getElementById("autoSaveRemoveInput");
 const autoSaveLoadOrUnloadInput = document.getElementById("autoSaveLoadOrUnloadInput");
 const autoSaveRepeatInput = document.getElementById("autoSaveRepeatInput");
 const autoSaveRepeatDelayInput = document.getElementById("autoSaveRepeatDelayInput");
-const autoSaveExternalSaveInput = document.getElementById("autoSaveExternalSaveInput");
 const removeAlternativeFontsInput = document.getElementById("removeAlternativeFontsInput");
 const removeAlternativeImagesInput = document.getElementById("removeAlternativeImagesInput");
 const removeAlternativeMediasInput = document.getElementById("removeAlternativeMediasInput");
@@ -458,23 +396,6 @@ const cancelButton = document.getElementById("cancelButton");
 const promptInput = document.getElementById("promptInput");
 const promptCancelButton = document.getElementById("promptCancelButton");
 const promptConfirmButton = document.getElementById("promptConfirmButton");
-const manifest = browser.runtime.getManifest();
-const requestPermissionIdentity = manifest.optional_permissions && manifest.optional_permissions.includes("identity");
-const saveToRestFormApiLabel = document.getElementById("saveToRestFormApiLabel");
-const saveToRestFormApiUrlLabel = document.getElementById("saveToRestFormApiUrlLabel");
-const saveToRestFormApiFileFieldNameLabel = document.getElementById("saveToRestFormApiFileFieldNameLabel");
-const saveToRestFormApiUrlFieldNameLabel = document.getElementById("saveToRestFormApiUrlFieldNameLabel");
-const saveToRestFormApiTokenLabel = document.getElementById("saveToRestFormApiTokenLabel");
-const saveToRestFormApiInput = document.getElementById("saveToRestFormApiInput");
-const saveToRestFormApiUrlInput = document.getElementById("saveToRestFormApiUrlInput");
-const saveToRestFormApiFileFieldNameInput = document.getElementById("saveToRestFormApiFileFieldNameInput");
-const saveToRestFormApiUrlFieldNameInput = document.getElementById("saveToRestFormApiUrlFieldNameInput");
-const saveToRestFormApiTokenInput = document.getElementById("saveToRestFormApiTokenInput");
-const S3DomainInput = document.getElementById("S3DomainInput");
-const S3RegionInput = document.getElementById("S3RegionInput");
-const S3BucketInput = document.getElementById("S3BucketInput");
-const S3AccessKeyInput = document.getElementById("S3AccessKeyInput");
-const S3SecretKeyInput = document.getElementById("S3SecretKeyInput");
 
 let sidePanelDisplay, lastURLValue = "", lastProfileValue = "", lastAutoSaveProfileValue = "";
 if (location.href.endsWith("#side-panel")) {
@@ -640,11 +561,7 @@ importButton.addEventListener("click", event => {
 			const config = JSON.parse(await getText(fileInput.files[0]));
 			Object.keys(config.profiles).forEach(profileName => {
 				const profile = config.profiles[profileName];
-				if (profile.saveToGDrive && !profile.forceWebAuthFlow) {
-					profile.saveToGDrive = false;
-				}
 				profile.saveToClipboard = false;
-				profile.saveWithCompanion = false;
 				profile.saveCreatedBookmarks = false;
 				profile.passReferrerOnError = false;
 			});
@@ -685,34 +602,11 @@ expandAllButton.addEventListener("click", () => {
 	}
 	document.querySelectorAll("details").forEach(detailElement => detailElement.open = Boolean(expandAllButton.className));
 }, false);
-saveToFilesystemInput.addEventListener("click", () => disableDestinationPermissions(["clipboardWrite", "nativeMessaging"]), false);
-saveToClipboardInput.addEventListener("click", () => disableDestinationPermissions(["nativeMessaging"]), false);
-saveWithCompanionInput.addEventListener("click", () => disableDestinationPermissions(["clipboardWrite"]), false);
-saveToGDriveInput.addEventListener("click", () => disableDestinationPermissions(["clipboardWrite", "nativeMessaging"], false), false);
-saveToDropboxInput.addEventListener("click", () => disableDestinationPermissions(["clipboardWrite", "nativeMessaging"], true, false), false);
-saveWithWebDAVInput.addEventListener("click", () => disableDestinationPermissions(["clipboardWrite", "nativeMessaging"]), false);
-saveWithMCPInput.addEventListener("click", () => disableDestinationPermissions(["clipboardWrite", "nativeMessaging"]), false);
-saveToRestFormApiInput.addEventListener("click", () => disableDestinationPermissions(["clipboardWrite", "nativeMessaging"]), false);
-sharePageInput.addEventListener("click", () => disableDestinationPermissions(["clipboardWrite", "nativeMessaging"]), false);
+saveToFilesystemInput.addEventListener("click", () => disableDestinationPermissions(["clipboardWrite"]), false);
+sharePageInput.addEventListener("click", () => disableDestinationPermissions(["clipboardWrite"]), false);
 saveCreatedBookmarksInput.addEventListener("click", saveCreatedBookmarks, false);
 passReferrerOnErrorInput.addEventListener("click", passReferrerOnError, false);
-autoSaveExternalSaveInput.addEventListener("click", () => enableExternalSave(autoSaveExternalSaveInput), false);
-saveWithCompanionInput.addEventListener("click", () => enableExternalSave(saveWithCompanionInput), false);
 saveToClipboardInput.addEventListener("click", onClickSaveToClipboard, false);
-saveToGDriveInput.addEventListener("click", onClickSaveToGDrive, false);
-addProofInput.addEventListener("click", async event => {
-	if (addProofInput.checked) {
-		addProofInput.checked = false;
-		if (await confirm(browser.i18n.getMessage("optionsAddProofConfirm"), event.clientY - 100)) {
-			addProofInput.checked = true;
-			woleetKeyInput.disabled = false;
-		}
-		await update();
-	}
-});
-externalCaptureAllowedIdsInput.addEventListener("change", updateExternalCapturePermissions, false);
-externalCaptureDeniedIdsInput.addEventListener("change", updateExternalCapturePermissions, false);
-externalCaptureApproveButton.addEventListener("click", () => respondExternalCaptureRequest(true), false);
 autoSaveTabGroupsPermissionButton.addEventListener("click", async () => {
 	try {
 		await browser.permissions.request({ permissions: [TAB_GROUPS_PERMISSION] });
@@ -727,7 +621,6 @@ autoSaveTabsSection.addEventListener("toggle", () => {
 		refreshAutoSaveTabs();
 	}
 }, false);
-externalCaptureDenyButton.addEventListener("click", () => respondExternalCaptureRequest(false), false);
 browser.runtime.sendMessage({ method: "config.isSync" }).then(data => synchronizeInput.checked = data.sync);
 synchronizeInput.addEventListener("click", async event => {
 	if (synchronizeInput.checked) {
@@ -809,9 +702,7 @@ document.body.onchange = async event => {
 		target != ruleEditAutoSaveProfileInput &&
 		target != showAutoSaveProfileInput &&
 		target != saveCreatedBookmarksInput &&
-		target != passReferrerOnErrorInput &&
-		target != externalCaptureAllowedIdsInput &&
-		target != externalCaptureDeniedIdsInput) {
+		target != passReferrerOnErrorInput) {
 		if (target != profileNamesInput && target != showAllProfilesInput) {
 			await update();
 		}
@@ -864,29 +755,6 @@ insertCanonicalLinkLabel.textContent = browser.i18n.getMessage("optionInsertCano
 saveToClipboardLabel.textContent = browser.i18n.getMessage("optionSaveToClipboard");
 saveToFilesystemLabel.textContent = browser.i18n.getMessage("optionSaveToFilesystem");
 sharePageLabel.textContent = browser.i18n.getMessage("optionSharePage");
-addProofLabel.textContent = browser.i18n.getMessage("optionAddProof");
-woleetKeyLabel.textContent = browser.i18n.getMessage("optionWoleetKey");
-saveToGDriveLabel.textContent = browser.i18n.getMessage("optionSaveToGDrive");
-saveToDropboxLabel.textContent = browser.i18n.getMessage("optionSaveToDropbox");
-saveWithWebDAVLabel.textContent = browser.i18n.getMessage("optionSaveWithWebDAV");
-webDAVURLLabel.textContent = browser.i18n.getMessage("optionWebDAVURL");
-webDAVUserLabel.textContent = browser.i18n.getMessage("optionWebDAVUser");
-webDAVPasswordLabel.textContent = browser.i18n.getMessage("optionWebDAVPassword");
-saveWithMCPLabel.textContent = browser.i18n.getMessage("optionSaveWithMCP");
-mcpServerUrlLabel.textContent = browser.i18n.getMessage("optionMCPServerUrl");
-mcpAuthTokenLabel.textContent = browser.i18n.getMessage("optionMCPAuthToken");
-saveToGitHubLabel.textContent = browser.i18n.getMessage("optionSaveToGitHub");
-githubTokenLabel.textContent = browser.i18n.getMessage("optionGitHubToken");
-githubUserLabel.textContent = browser.i18n.getMessage("optionGitHubUser");
-githubRepositoryLabel.textContent = browser.i18n.getMessage("optionGitHubRepository");
-githubBranchLabel.textContent = browser.i18n.getMessage("optionGitHubBranch");
-saveToS3Label.textContent = browser.i18n.getMessage("optionSaveToS3");
-S3DomainLabel.textContent = browser.i18n.getMessage("optionS3Domain");
-S3RegionLabel.textContent = browser.i18n.getMessage("optionS3Region");
-S3BucketLabel.textContent = browser.i18n.getMessage("optionS3Bucket");
-S3AccessKeyLabel.textContent = browser.i18n.getMessage("optionS3AccessKey");
-S3SecretKeyLabel.textContent = browser.i18n.getMessage("optionS3SecretKey");
-saveWithCompanionLabel.textContent = browser.i18n.getMessage("optionSaveWithCompanion");
 compressHTMLLabel.textContent = browser.i18n.getMessage("optionCompressHTML");
 insertTextBodyLabel.textContent = browser.i18n.getMessage("optionInsertTextBody");
 insertEmbeddedImageLabel.textContent = browser.i18n.getMessage("optionInsertEmbeddedImage");
@@ -942,7 +810,6 @@ autoSaveDiscardLabel.textContent = browser.i18n.getMessage("optionAutoSaveDiscar
 autoSaveRemoveLabel.textContent = browser.i18n.getMessage("optionAutoSaveRemove");
 autoSaveRepeatLabel.textContent = browser.i18n.getMessage("optionAutoSaveRepeat");
 autoSaveRepeatDelayLabel.textContent = browser.i18n.getMessage("optionAutoSaveRepeatDelay");
-autoSaveExternalSaveLabel.textContent = browser.i18n.getMessage("optionAutoSaveExternalSave");
 removeAlternativeFontsLabel.textContent = browser.i18n.getMessage("optionRemoveAlternativeFonts");
 removeAlternativeImagesLabel.textContent = browser.i18n.getMessage("optionRemoveAlternativeImages");
 removeAlternativeMediasLabel.textContent = browser.i18n.getMessage("optionRemoveAlternativeMedias");
@@ -988,9 +855,6 @@ destinationLabel.textContent = browser.i18n.getMessage("optionsDestinationSubTit
 bookmarksLabel.textContent = browser.i18n.getMessage("optionsBookmarkSubTitle");
 autoSaveLabel.textContent = browser.i18n.getMessage("optionsAutoSaveSubTitle");
 miscLabel.textContent = browser.i18n.getMessage("optionsMiscSubTitle");
-externalCapturePermissionsLabel.textContent = browser.i18n.getMessage("optionsExternalCapturePermissionsSubTitle");
-externalCaptureAllowedIdsLabel.textContent = browser.i18n.getMessage("optionExternalCaptureAllowedIds");
-externalCaptureDeniedIdsLabel.textContent = browser.i18n.getMessage("optionExternalCaptureDeniedIds");
 helpLabel.textContent = browser.i18n.getMessage("optionsHelpLink");
 infobarTemplateLabel.textContent = browser.i18n.getMessage("optionInfobarTemplate");
 blockMixedContentLabel.textContent = browser.i18n.getMessage("optionBlockMixedContent");
@@ -1054,15 +918,8 @@ resetAllButton.textContent = browser.i18n.getMessage("optionsResetAllButton");
 resetCurrentButton.textContent = browser.i18n.getMessage("optionsResetCurrentButton");
 resetCancelButton.textContent = promptCancelButton.textContent = cancelButton.textContent = browser.i18n.getMessage("optionsCancelButton");
 confirmButton.textContent = promptConfirmButton.textContent = browser.i18n.getMessage("optionsOKButton");
-externalCaptureApproveButton.textContent = browser.i18n.getMessage("optionsExternalCaptureApproveButton");
-externalCaptureDenyButton.textContent = browser.i18n.getMessage("optionsExternalCaptureDenyButton");
 document.documentElement.lang = browser.i18n.getUILanguage();
 document.getElementById("resetConfirmLabel").textContent = browser.i18n.getMessage("optionsResetConfirm");
-saveToRestFormApiLabel.textContent = browser.i18n.getMessage("optionSaveToRestFormApi");
-saveToRestFormApiUrlLabel.textContent = browser.i18n.getMessage("optionRestFormApiUrl");
-saveToRestFormApiFileFieldNameLabel.textContent = browser.i18n.getMessage("optionRestFormApiFileFieldName");
-saveToRestFormApiUrlFieldNameLabel.textContent = browser.i18n.getMessage("optionRestFormApiUrlFieldName");
-saveToRestFormApiTokenLabel.textContent = browser.i18n.getMessage("optionRestFormApiToken");
 
 if (location.href.endsWith("#")) {
 	optionsNewWindowLink.remove();
@@ -1074,7 +931,6 @@ browser.runtime.sendMessage({ method: "tabsData.get" }).then(allTabsData => {
 	return refresh(tabsData.profileName);
 });
 getHelpContents();
-initExternalCapturePermissions();
 refreshAutoSaveTabs();
 
 async function displayFileAccessWarning() {
@@ -1124,18 +980,8 @@ function init() {
 	} else {
 		document.getElementById("displayInfobarOption").hidden = true;
 	}
-	if (!EXTERNAL_CAPTURE_SUPPORTED) {
-		externalCapturePermissionsSection.hidden = true;
-	}
-	if (!IDENTITY_API_SUPPORTED) {
-		document.getElementById("saveToGDriveOption").hidden = true;
-		document.getElementById("saveToDropboxOption").hidden = true;
-	}
 	if (!CLIPBOARD_API_SUPPORTED) {
 		document.getElementById("saveToClipboardOption").hidden = true;
-	}
-	if (!NATIVE_API_API_SUPPORTED) {
-		document.getElementById("saveWithCompanionOption").hidden = true;
 	}
 	if (!WEB_BLOCKING_API_SUPPORTED) {
 		document.getElementById("passReferrerOnErrorOption").hidden = true;
@@ -1146,10 +992,9 @@ function init() {
 }
 
 async function refresh(profileName) {
-	const [profiles, rules, companionState] = await Promise.all([
+	const [profiles, rules] = await Promise.all([
 		browser.runtime.sendMessage({ method: "config.getProfiles" }),
-		browser.runtime.sendMessage({ method: "config.getRules" }),
-		browser.runtime.sendMessage({ method: "companion.state" })]);
+		browser.runtime.sendMessage({ method: "config.getRules" })]);
 	const selectedProfileName = profileName || profileNamesInput.value || DEFAULT_PROFILE_NAME;
 	Array.from(profileNamesInput.childNodes).forEach(node => node.remove());
 	profileNamesInput.options.length = 0;
@@ -1269,55 +1114,8 @@ async function refresh(profileName) {
 	insertMetaCSPInput.checked = profileOptions.insertMetaCSP;
 	insertCanonicalLinkInput.checked = profileOptions.insertCanonicalLink;
 	saveToClipboardInput.checked = profileOptions.saveToClipboard;
-	addProofInput.checked = profileOptions.addProof;
-	woleetKeyInput.value = profileOptions.woleetKey;
-	woleetKeyInput.disabled = !profileOptions.addProof;
-	saveToGDriveInput.checked = profileOptions.saveToGDrive;
-	saveToDropboxInput.checked = profileOptions.saveToDropbox;
-	saveWithWebDAVInput.checked = profileOptions.saveWithWebDAV;
-	webDAVURLInput.value = profileOptions.webDAVURL;
-	webDAVURLInput.disabled = !profileOptions.saveWithWebDAV;
-	webDAVUserInput.value = profileOptions.webDAVUser;
-	webDAVUserInput.disabled = !profileOptions.saveWithWebDAV;
-	webDAVPasswordInput.value = profileOptions.webDAVPassword;
-	webDAVPasswordInput.disabled = !profileOptions.saveWithWebDAV;
-	saveWithMCPInput.checked = profileOptions.saveWithMCP;
-	mcpServerUrlInput.value = profileOptions.mcpServerUrl;
-	mcpServerUrlInput.disabled = !profileOptions.saveWithMCP;
-	mcpAuthTokenInput.value = profileOptions.mcpAuthToken;
-	mcpAuthTokenInput.disabled = !profileOptions.saveWithMCP;
-	saveToGitHubInput.checked = profileOptions.saveToGitHub;
-	githubTokenInput.value = profileOptions.githubToken;
-	githubTokenInput.disabled = !profileOptions.saveToGitHub;
-	githubUserInput.value = profileOptions.githubUser;
-	githubUserInput.disabled = !profileOptions.saveToGitHub;
-	githubRepositoryInput.value = profileOptions.githubRepository;
-	githubRepositoryInput.disabled = !profileOptions.saveToGitHub;
-	githubBranchInput.value = profileOptions.githubBranch;
-	githubBranchInput.disabled = !profileOptions.saveToGitHub;
-	saveWithCompanionInput.checked = profileOptions.saveWithCompanion;
-	saveToRestFormApiInput.checked = profileOptions.saveToRestFormApi;
-	saveToRestFormApiUrlInput.value = profileOptions.saveToRestFormApiUrl;
-	saveToRestFormApiUrlInput.disabled = !profileOptions.saveToRestFormApi;
-	saveToRestFormApiTokenInput.value = profileOptions.saveToRestFormApiToken;
-	saveToRestFormApiTokenInput.disabled = !profileOptions.saveToRestFormApi;
-	saveToRestFormApiFileFieldNameInput.value = profileOptions.saveToRestFormApiFileFieldName;
-	saveToRestFormApiFileFieldNameInput.disabled = !profileOptions.saveToRestFormApi;
-	saveToRestFormApiUrlFieldNameInput.value = profileOptions.saveToRestFormApiUrlFieldName;
-	saveToRestFormApiUrlFieldNameInput.disabled = !profileOptions.saveToRestFormApi;
-	saveToS3Input.checked = profileOptions.saveToS3;
-	S3DomainInput.value = profileOptions.S3Domain;
-	S3DomainInput.disabled = !profileOptions.saveToS3;
-	S3RegionInput.value = profileOptions.S3Region;
-	S3RegionInput.disabled = !profileOptions.saveToS3;
-	S3BucketInput.value = profileOptions.S3Bucket;
-	S3BucketInput.disabled = !profileOptions.saveToS3;
-	S3AccessKeyInput.value = profileOptions.S3AccessKey;
-	S3AccessKeyInput.disabled = !profileOptions.saveToS3;
-	S3SecretKeyInput.value = profileOptions.S3SecretKey;
-	S3SecretKeyInput.disabled = !profileOptions.saveToS3;
 	sharePageInput.checked = profileOptions.sharePage;
-	saveToFilesystemInput.checked = !profileOptions.saveToGDrive && !profileOptions.saveToGitHub && !profileOptions.saveToS3 && !profileOptions.saveWithCompanion && !profileOptions.saveToClipboard && !profileOptions.saveWithWebDAV && !profileOptions.saveWithMCP && !profileOptions.saveToDropbox && !profileOptions.saveToRestFormApi && !profileOptions.sharePage;
+	saveToFilesystemInput.checked = !profileOptions.saveToClipboard && !profileOptions.sharePage;
 	compressHTMLInput.checked = profileOptions.compressHTML;
 	groupDuplicateStylesheetsInput.checked = profileOptions.groupDuplicateStylesheets;
 	moveStylesInHeadInput.checked = profileOptions.moveStylesInHead;
@@ -1364,8 +1162,6 @@ async function refresh(profileName) {
 	autoSaveRepeatInput.checked = profileOptions.autoSaveRepeat;
 	autoSaveRepeatDelayInput.value = profileOptions.autoSaveRepeatDelay;
 	autoSaveRepeatDelayInput.disabled = !profileOptions.autoSaveRepeat;
-	autoSaveExternalSaveInput.checked = profileOptions.autoSaveExternalSave;
-	autoSaveExternalSaveInput.parentElement.hidden = !companionState.enabled;
 	removeAlternativeFontsInput.checked = profileOptions.removeAlternativeFonts;
 	removeAlternativeImagesInput.checked = profileOptions.removeAlternativeImages;
 	groupDuplicateImagesInput.checked = profileOptions.groupDuplicateImages;
@@ -1548,23 +1344,6 @@ async function update() {
 			insertMetaCSP: insertMetaCSPInput.checked,
 			insertCanonicalLink: insertCanonicalLinkInput.checked,
 			saveToClipboard: saveToClipboardInput.checked,
-			addProof: addProofInput.checked,
-			woleetKey: woleetKeyInput.value,
-			saveToGDrive: saveToGDriveInput.checked,
-			saveToDropbox: saveToDropboxInput.checked,
-			saveWithWebDAV: saveWithWebDAVInput.checked,
-			webDAVURL: webDAVURLInput.value,
-			webDAVUser: webDAVUserInput.value,
-			webDAVPassword: webDAVPasswordInput.value,
-			saveWithMCP: saveWithMCPInput.checked,
-			mcpServerUrl: mcpServerUrlInput.value,
-			mcpAuthToken: mcpAuthTokenInput.value,
-			saveToGitHub: saveToGitHubInput.checked,
-			githubToken: githubTokenInput.value,
-			githubUser: githubUserInput.value,
-			githubRepository: githubRepositoryInput.value,
-			githubBranch: githubBranchInput.value,
-			saveWithCompanion: saveWithCompanionInput.checked,
 			sharePage: sharePageInput.checked,
 			compressHTML: compressHTMLInput.checked,
 			insertTextBody: insertTextBodyInput.checked,
@@ -1605,7 +1384,6 @@ async function update() {
 			autoSaveLoadOrUnload: autoSaveLoadOrUnloadInput.checked,
 			autoSaveRepeat: autoSaveRepeatInput.checked,
 			autoSaveRepeatDelay: Math.max(autoSaveRepeatDelayInput.value, 1),
-			autoSaveExternalSave: autoSaveExternalSaveInput.checked,
 			removeAlternativeFonts: removeAlternativeFontsInput.checked,
 			removeAlternativeImages: removeAlternativeImagesInput.checked,
 			removeAlternativeMedias: removeAlternativeMediasInput.checked,
@@ -1646,17 +1424,6 @@ async function update() {
 			contentWidth: contentWidthInput.value,
 			warnUnsavedPage: warnUnsavedPageInput.checked,
 			displayInfobarInEditor: displayInfobarInEditorInput.checked,
-			saveToRestFormApi: saveToRestFormApiInput.checked,
-			saveToRestFormApiUrl: saveToRestFormApiUrlInput.value,
-			saveToRestFormApiToken: saveToRestFormApiTokenInput.value,
-			saveToRestFormApiFileFieldName: saveToRestFormApiFileFieldNameInput.value,
-			saveToRestFormApiUrlFieldName: saveToRestFormApiUrlFieldNameInput.value,
-			saveToS3: saveToS3Input.checked,
-			S3Domain: S3DomainInput.value,
-			S3Region: S3RegionInput.value,
-			S3Bucket: S3BucketInput.value,
-			S3AccessKey: S3AccessKeyInput.value,
-			S3SecretKey: S3SecretKeyInput.value,
 			customShortcut: selectedCustomShortcut
 		}
 	});
@@ -1724,7 +1491,6 @@ async function onClickSaveToClipboard() {
 			const permissionGranted = await browser.permissions.request({ permissions: ["clipboardWrite"] });
 			if (permissionGranted) {
 				saveToClipboardInput.checked = true;
-				await browser.runtime.sendMessage({ method: "downloads.disableGDrive" });
 			}
 			// eslint-disable-next-line no-unused-vars
 		} catch (error) {
@@ -1735,38 +1501,6 @@ async function onClickSaveToClipboard() {
 	await refresh();
 }
 
-async function initExternalCapturePermissions() {
-	await refreshExternalCapturePermissions();
-	const requestId = new URLSearchParams(location.search).get("externalCaptureRequestId");
-	if (requestId) {
-		const request = await browser.runtime.sendMessage({ method: "externalCapture.getPendingRequest", requestId });
-		if (request) {
-			const requestLabel = request.displayName
-				? `${request.displayName} (${request.extensionId})`
-				: request.extensionId;
-			externalCapturePendingRequest.dataset.requestId = request.id;
-			externalCapturePendingRequest.dataset.extensionId = request.extensionId;
-			externalCapturePendingRequest.dataset.displayName = request.displayName || "";
-			// the pending request is only kept in memory, keep the background page alive
-			// while the user decides, until the request expires in the background page
-			let pingCount = 0;
-			externalCapturePingInterval = setInterval(() => {
-				pingCount++;
-				if (pingCount * EXTERNAL_CAPTURE_PING_DELAY >= EXTERNAL_CAPTURE_PENDING_REQUEST_TIMEOUT) {
-					clearInterval(externalCapturePingInterval);
-				} else {
-					browser.runtime.sendMessage({ method: "ping" }).then(() => { });
-				}
-			}, EXTERNAL_CAPTURE_PING_DELAY);
-			externalCapturePendingRequestLabel.textContent = browser.i18n.getMessage("optionsExternalCapturePendingRequest", requestLabel);
-			externalCapturePendingRequest.hidden = false;
-			externalCapturePermissionsSection.classList.add("external-capture-permissions--pending");
-			externalCapturePermissionsSection.open = true;
-			externalCapturePermissionsSection.scrollIntoView({ block: "center" });
-			externalCaptureApproveButton.focus();
-		}
-	}
-}
 
 async function refreshAutoSaveTabs() {
 	const { groups, containers } = await browser.runtime.sendMessage({ method: "autoSaveTabs.get" });
@@ -1825,104 +1559,8 @@ async function updateAutoSaveTabs() {
 	});
 }
 
-async function refreshExternalCapturePermissions() {
-	const permissions = await browser.runtime.sendMessage({ method: "externalCapture.getPermissions" });
-	externalCaptureAllowedIdsInput.value = formatExtensionEntries(permissions.allowedExtensions);
-	externalCaptureDeniedIdsInput.value = formatExtensionEntries(permissions.deniedExtensions);
-}
 
-async function updateExternalCapturePermissions() {
-	await browser.runtime.sendMessage({
-		method: "externalCapture.setPermissions",
-		permissions: {
-			allowedExtensions: parseExtensionEntries(externalCaptureAllowedIdsInput.value),
-			deniedExtensions: parseExtensionEntries(externalCaptureDeniedIdsInput.value)
-		}
-	});
-	await refreshExternalCapturePermissions();
-}
-
-async function respondExternalCaptureRequest(approved) {
-	const { requestId, extensionId, displayName } = externalCapturePendingRequest.dataset;
-	if (requestId) {
-		clearInterval(externalCapturePingInterval);
-		const response = await browser.runtime.sendMessage({ method: "externalCapture.respondPendingRequest", requestId, approved });
-		if (response && !response.found && extensionId) {
-			// the request expired or the service worker restarted: store the decision anyway,
-			// otherwise the button would silently do nothing
-			await storeExternalCaptureDecision(extensionId, displayName, approved);
-		}
-		externalCapturePendingRequest.hidden = true;
-		externalCapturePermissionsSection.classList.remove("external-capture-permissions--pending");
-		delete externalCapturePendingRequest.dataset.requestId;
-		delete externalCapturePendingRequest.dataset.extensionId;
-		delete externalCapturePendingRequest.dataset.displayName;
-		await refreshExternalCapturePermissions();
-	}
-}
-
-async function storeExternalCaptureDecision(extensionId, displayName, approved) {
-	const permissions = await browser.runtime.sendMessage({ method: "externalCapture.getPermissions" });
-	const allowedExtensions = permissions.allowedExtensions.filter(extension => extension.id != extensionId);
-	const deniedExtensions = permissions.deniedExtensions.filter(extension => extension.id != extensionId);
-	const extension = { id: extensionId, name: displayName || "" };
-	if (approved) {
-		allowedExtensions.push(extension);
-	} else {
-		deniedExtensions.push(extension);
-	}
-	await browser.runtime.sendMessage({
-		method: "externalCapture.setPermissions",
-		permissions: { allowedExtensions, deniedExtensions }
-	});
-}
-
-function formatExtensionEntries(extensionEntries = []) {
-	return extensionEntries.map(entry => entry.name ? `${entry.id}\t${entry.name}` : entry.id).join("\n");
-}
-
-function parseExtensionEntries(value) {
-	const entries = [];
-	const knownIds = new Set();
-	value.split(/\n+/).forEach(line => {
-		const [id, ...nameParts] = line.trim().split(/\s+/);
-		if (id && !knownIds.has(id)) {
-			knownIds.add(id);
-			entries.push({ id, name: nameParts.join(" ") });
-		}
-	});
-	return entries;
-}
-
-async function onClickSaveToGDrive() {
-	if (saveToGDriveInput.checked) {
-		saveToGDriveInput.checked = false;
-		try {
-			if (requestPermissionIdentity) {
-				const permissionGranted = await browser.permissions.request({ permissions: ["identity"] });
-				if (permissionGranted) {
-					saveToGDriveInput.checked = true;
-				}
-			} else {
-				saveToGDriveInput.checked = true;
-			}
-			// eslint-disable-next-line no-unused-vars
-		} catch (error) {
-			saveToGDriveInput.checked = false;
-			await browser.runtime.sendMessage({ method: "downloads.disableGDrive" });
-		}
-	}
-	await update();
-	await refresh();
-}
-
-async function disableDestinationPermissions(permissions, disableGDrive = true, disableDropbox = true) {
-	if (disableGDrive) {
-		await browser.runtime.sendMessage({ method: "downloads.disableGDrive" });
-	}
-	if (disableDropbox) {
-		await browser.runtime.sendMessage({ method: "downloads.disableDropbox" });
-	}
+async function disableDestinationPermissions(permissions) {
 	try {
 		await browser.permissions.remove({ permissions });
 		// eslint-disable-next-line no-unused-vars
@@ -1960,34 +1598,6 @@ async function passReferrerOnError() {
 	}
 }
 
-async function enableExternalSave(input) {
-	if (input.checked) {
-		input.checked = false;
-		try {
-			const permissionGranted = await browser.permissions.request({ permissions: ["nativeMessaging"] });
-			if (permissionGranted) {
-				input.checked = true;
-				await refreshOption();
-				if (window.chrome) {
-					window.chrome.runtime.reload();
-				}
-			} else {
-				await refreshOption();
-			}
-			// eslint-disable-next-line no-unused-vars
-		} catch (error) {
-			input.checked = true;
-			await refreshOption();
-		}
-	} else {
-		await refreshOption();
-	}
-
-	async function refreshOption() {
-		await update();
-		await refresh();
-	}
-}
 
 async function confirm(message, positionY) {
 	document.getElementById("confirmLabel").textContent = message;

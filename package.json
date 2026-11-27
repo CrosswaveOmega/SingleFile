@@ -1,8 +1,8 @@
 {
-	"name": "single-file",
+	"name": "single-file-modded",
 	"version": "1.2.4",
 	"description": "SingleFile",
-	"author": "Gildas Lormeau",
+	"author": "Tau Ceti V",
 	"license": "AGPL-3.0-or-later",
 	"scripts": {
 		"dev": "npx rollup -c rollup.config.dev.js",
@@ -11,7 +11,7 @@
 	},
 	"type": "module",
 	"dependencies": {
-		"single-file-core": "^1.17.1"
+		  "single-file-core": "file:./single-file-core"
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
